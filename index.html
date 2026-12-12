@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Rollpaint</title>
+  <meta name="description" content="Slide the ball. Paint every tile. Waste nothing.">
+  <meta name="theme-color" content="#F6EDE1">
+  <meta name="color-scheme" content="light">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Rollpaint">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Level select -->
+  <main id="select-screen" class="screen" hidden>
+    <header class="select-header">
+      <div>
+        <h1>Rollpaint</h1>
+        <p class="tagline">Slide. Paint every tile. Waste nothing.</p>
+      </div>
+      <div class="star-total" id="star-total" aria-label="Stars"></div>
+    </header>
+    <div class="level-grid" id="level-grid"></div>
+  </main>
+
+  <!-- Game -->
+  <main id="game-screen" class="screen" hidden>
+    <div class="hud">
+      <div class="hud-top">
+        <button class="circle-btn" id="back-btn" aria-label="Back to levels">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+        </button>
+        <div class="title-block">
+          <div class="level-title" id="level-title">Level 1</div>
+          <span class="badge" id="difficulty"></span>
+        </div>
+        <button class="circle-btn" id="restart-icon-btn" aria-label="Restart">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 4v4.5h4.5"/></svg>
+        </button>
+      </div>
+      <div class="stats">
+        <div class="stat"><span class="stat-title">MOVES</span><span class="stat-value" id="moves">0</span></div>
+        <div class="stat"><span class="stat-title">TILES</span><span class="stat-value" id="tiles">0</span></div>
+        <div class="stat"><span class="stat-title">OPTIMAL</span><span class="stat-value" id="opt-tiles">0</span><span class="stat-sub" id="opt-moves"></span></div>
+      </div>
+      <div class="progress-block">
+        <div class="progress-label"><span>Painted</span><span id="painted-count">0 / 0</span></div>
+        <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+      </div>
+    </div>
+
+    <div class="board-wrap" id="board-wrap">
+      <canvas id="board" aria-label="Game board. Swipe or use the arrow keys to slide the ball."></canvas>
+    </div>
+
+    <div class="controls">
+      <div class="solution-label" id="solution-label" hidden></div>
+      <div class="pill-row" id="play-controls">
+        <button class="pill" id="restart-btn">Restart</button>
+        <button class="pill filled" id="solution-btn">Show solution</button>
+      </div>
+      <div class="pill-row" id="solution-controls" hidden>
+        <button class="pill" id="exit-solution-btn">Exit</button>
+        <button class="pill" id="next-step-btn">Next step</button>
+        <button class="pill filled" id="auto-btn">Auto</button>
+      </div>
+    </div>
+
+    <div class="result-overlay" id="result" hidden>
+      <div class="result-card">
+        <h2 id="result-title">Level painted!</h2>
+        <div class="result-stars" id="result-stars"></div>
+        <div class="result-grid">
+          <span class="muted">Moves</span><b id="r-moves"></b><span class="muted">Optimal</span><b id="r-opt-moves"></b>
+          <span class="muted">Tiles</span><b id="r-tiles"></b><span class="muted">Optimal</span><b id="r-opt-tiles"></b>
+        </div>
+        <div class="pill-row">
+          <button class="pill" id="retry-btn">Retry</button>
+          <button class="pill filled" id="next-btn">Next</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

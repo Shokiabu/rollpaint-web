@@ -1,0 +1,9 @@
+{
+  "name": "rollpaint-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/replay-solutions.mjs",
+    "start": "python3 -m http.server 8000"
+  }
+}
