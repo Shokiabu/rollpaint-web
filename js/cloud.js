@@ -8,7 +8,7 @@
 //   users/{uid}/sudokuSaves/{difficulty}   in-progress Sudoku game                  private
 //   users/{uid}/sudokuDone/{puzzleId}      best run per solved puzzle               private
 //   sudokuLeaderboard/{difficulty}/entries/{uid}  fastest clean solve, with name   readable by anyone
-// The iOS app (Rollpaint/Cloud/Cloud.swift) uses the same project, accounts and layout.
+// The iOS app has no accounts; it only reads sudokuLeaderboard (public) to show the same boards.
 
 const SDK = "https://www.gstatic.com/firebasejs/13.5.0/";
 

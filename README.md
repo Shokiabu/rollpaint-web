@@ -40,11 +40,12 @@ Open **Sudoku** on the home screen, pick **Easy**, **Medium**, **Hard** or **Exp
 - The **timer** pauses when you pause the game, switch tabs or lock the phone. A number dims on the pad once all 9
   of it are placed.
 - **Saving:** a game in progress is saved as you play, one per difficulty. Signed in, it's also saved to your account,
-  so you can stop on the iPhone and continue on the web (or the other way round). If both have a game for the same
-  difficulty, the most recently saved one wins.
+  so you can stop on one device and continue in another browser. If both have a game for the same difficulty, the most
+  recently saved one wins.
 - **Records:** every solved puzzle keeps your best time, mistakes, hints and date.
 - **Leaderboard** (Sudoku menu → Leaderboard): one board per difficulty, showing each player's fastest **clean** solve
-  (no hints and fewer than 3 mistakes). Only leaderboard names are shown. The iPhone app shows the same boards.
+  (no hints and fewer than 3 mistakes). Only leaderboard names are shown. The iPhone app shows the same boards
+  (read-only).
 
 ### Puzzles
 
@@ -78,8 +79,9 @@ iPhone copy is identical.
 ## Accounts and leaderboard (Firebase)
 
 Sign-in uses Firebase Authentication (email + password). Saved progress and the leaderboards live in Cloud Firestore,
-in the `rollpaint` Firebase project. Firebase Analytics isn't used. **The iPhone app uses the same project and the same
-accounts**, so a player signs in with the same email and password on both.
+in the `rollpaint` Firebase project. Firebase Analytics isn't used. **The iPhone app has no accounts.** Its Sudoku saves
+stay on the phone. It only *reads* the public Sudoku leaderboard (one HTTPS request to Firestore, no sign-in and no
+Firebase SDK) so it can show the same boards.
 
 - `users/{uid}`: a player's saved progress. Only that player can read or change it.
 - `leaderboard/{uid}`: name, stars, levels finished and total tiles. **Anyone can read it.** Only the owner can change
@@ -105,8 +107,7 @@ remove an entry in the Firebase console → Firestore Database → `leaderboard`
 **Forgotten password:** the sign-in panel has "Forgot password?", which emails a reset link. Those emails come
 from Firebase and sometimes land in spam.
 
-**Deleting an account:** players can do it themselves (account panel → Delete account, on the web or in the iPhone
-app). That removes their account, saved progress (Rollpaint and Sudoku) and leaderboard entries. You can also delete users in the Firebase console → Authentication → Users,
+**Deleting an account:** players can do it themselves (account panel → Delete account). That removes their account, saved progress (Rollpaint and Sudoku) and leaderboard entries. You can also delete users in the Firebase console → Authentication → Users,
 and their data under Firestore Database.
 
 ## 1. Run it on your Mac (and open it on your phone)

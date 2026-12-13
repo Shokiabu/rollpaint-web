@@ -161,7 +161,7 @@ function renderMenu() {
     card.append(info, buttons);
     box.append(card);
   }
-  if (!ctx.getUser()) setSync("Games are saved on this device. Sign in to continue them on your iPhone or another computer.");
+  if (!ctx.getUser()) setSync("Games are saved on this device. Sign in to continue them on another phone or computer.");
 }
 
 function dropSave(d) {
