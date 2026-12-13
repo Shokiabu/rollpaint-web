@@ -259,3 +259,210 @@ input:focus { outline: none; border-color: var(--wall); }
 .lb-levels { font-size: 12px; font-weight: 600; opacity: 0.55; }
 .lb-stars { font-size: 16px; font-weight: 800; color: var(--gold); white-space: nowrap; }
 .lb-message { text-align: center; padding: 28px 12px; font-size: 15px; font-weight: 600; opacity: 0.7; }
+
+/* ---------- Home (game picker) ---------- */
+
+.nav-back { margin-right: auto; }
+.game-cards { display: flex; flex-direction: column; gap: 16px; }
+.game-card {
+  display: flex; align-items: center; gap: 16px;
+  padding: 14px;
+  border-radius: 24px;
+  background: var(--card);
+  box-shadow: 0 4px 0 rgba(99, 58, 75, 0.3);
+  color: var(--ink);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.game-icon { width: 76px; height: 76px; flex: none; border-radius: 20px; display: grid; place-items: center; }
+.rp-glyph { display: grid; grid-template-columns: repeat(3, 14px); gap: 4px; }
+.rp-glyph i { width: 14px; height: 14px; border-radius: 3px; background: rgba(255, 255, 255, 0.4); }
+.rp-glyph i:nth-child(odd) { background: rgba(255, 255, 255, 0.9); }
+.sd-glyph { color: #fff; font-size: 40px; font-weight: 900; }
+.game-text { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.game-text b { font-size: 24px; font-weight: 800; }
+.game-text span { font-size: 14px; font-weight: 500; opacity: 0.6; }
+.game-text em { font-style: normal; font-size: 13px; font-weight: 700; color: var(--gold); }
+.game-text em:empty { display: none; }
+.chev { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0.4; }
+@media (hover: hover) { .game-card:hover { filter: brightness(0.98); } }
+
+/* ---------- Sudoku ---------- */
+/* Sudoku follows the system light/dark setting (html.sd-mode is set while a Sudoku screen is shown).
+   Rollpaint keeps its light look. */
+
+:root {
+  --sd-line: rgba(59, 37, 48, 0.16);
+  --sd-line-strong: #633A4B;
+  --sd-cell: #FFFBF5;
+  --sd-rel: #F3E7D8;
+  --sd-same: #CDEBDD;
+  --sd-sel: #9FD9C1;
+  --sd-user: #17805E;
+  --sd-wrong: #D0303F;
+  --sd-wrong-bg: #FADDE0;
+  --sd-accent: #27A77E;
+}
+@media (prefers-color-scheme: dark) {
+  html.sd-mode {
+    color-scheme: dark;
+    --bg: #1B1418;
+    --card: #2B2026;
+    --ink: #F3E7EC;
+    --gold: #F2BC45;
+    --wall: #B27C8E;
+    --sd-line: rgba(243, 231, 236, 0.14);
+    --sd-line-strong: #B27C8E;
+    --sd-cell: #231A1F;
+    --sd-rel: #33262D;
+    --sd-same: #1E4A3B;
+    --sd-sel: #2B6E56;
+    --sd-user: #62D6AB;
+    --sd-wrong: #FF7E89;
+    --sd-wrong-bg: #4C2029;
+  }
+  html.sd-mode input { background: var(--bg); border-color: var(--sd-line); }
+  html.sd-mode .result-overlay { background: rgba(0, 0, 0, 0.55); }
+}
+
+.sd .pill.filled { background: var(--sd-accent); }
+
+/* menu */
+.sd-levels { display: flex; flex-direction: column; gap: 12px; }
+.sd-level {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 14px 14px 18px;
+  border-radius: 20px;
+  background: var(--card);
+  border-left: 6px solid var(--lvl);
+}
+.sd-easy { --lvl: #5DAE3E; } .sd-medium { --lvl: #EDB02F; } .sd-hard { --lvl: #E2466E; } .sd-expert { --lvl: #8E55CF; }
+.sd-level-info { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.sd-level-info b { font-size: 21px; font-weight: 800; }
+.sd-level-info span { font-size: 13px; font-weight: 600; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.sd-level-btns { display: flex; gap: 8px; }
+.sd-level-btns .pill { flex: none; min-height: 42px; padding: 0 16px; font-size: 14px; background: var(--bg); }
+.sd-level-btns .pill.filled { background: var(--sd-accent); color: #fff; font-variant-numeric: tabular-nums; }
+.sd-sync { margin-top: 16px; text-align: center; }
+
+/* game */
+#sd-game-screen {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: calc(env(safe-area-inset-left) + 12px);
+  padding-right: calc(env(safe-area-inset-right) + 12px);
+  overflow: hidden;
+}
+.sd-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sd-stats .stat { min-height: 48px; }
+.sd-stats .stat-value { font-size: 19px; }
+#sd-mistakes.bad { color: var(--sd-wrong); }
+
+.sd-board-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.sd-board {
+  --size: min(100cqw, 100cqh);
+  width: var(--size);
+  height: var(--size);
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  grid-template-rows: repeat(9, 1fr);
+  border: 2.5px solid var(--sd-line-strong);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--sd-cell);
+}
+.sd-board.hide .sd-cell { color: transparent !important; }
+.sd-board.hide .sd-cell .n { visibility: hidden; }
+.sd-cell {
+  position: relative;
+  display: grid; place-items: center;
+  border-right: 1px solid var(--sd-line);
+  border-bottom: 1px solid var(--sd-line);
+  background: var(--sd-cell);
+  font-size: calc(var(--size) / 9 * 0.56);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.08s;
+}
+.sd-cell:nth-child(9n) { border-right: 0; }
+.sd-cell:nth-child(n+73) { border-bottom: 0; }
+.sd-cell.br { border-right: 2.5px solid var(--sd-line-strong); }
+.sd-cell.bb { border-bottom: 2.5px solid var(--sd-line-strong); }
+.sd-cell.given { font-weight: 800; }
+.sd-cell.user { color: var(--sd-user); }
+.sd-cell.rel { background: var(--sd-rel); }
+.sd-cell.same { background: var(--sd-same); }
+.sd-cell.sel { background: var(--sd-sel); }
+.sd-cell.wrong { color: var(--sd-wrong); }
+.sd-cell.wrong:not(.sel) { background: var(--sd-wrong-bg); }
+.sd-cell .n {
+  position: absolute; inset: 2px;
+  display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+  font-size: calc(var(--size) / 9 * 0.24);
+  font-weight: 700;
+  opacity: 0.7;
+}
+.sd-cell .n i { font-style: normal; display: grid; place-items: center; }
+.sd-cell .n i.hl { color: var(--sd-user); opacity: 1; }
+.sd-cell.shake { animation: shake 0.3s; }
+@keyframes shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+
+.sd-paused {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+}
+.sd-paused p { font-size: 24px; font-weight: 800; }
+.sd-paused .pill { flex: none; padding: 0 32px; }
+
+.sd-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.sd-tool {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 6px 0;
+  border-radius: 14px;
+  font-size: 12px; font-weight: 700;
+}
+.sd-tool svg { width: 24px; height: 24px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sd-tool b { font-weight: 800; }
+.sd-tool.on { background: var(--sd-same); color: var(--sd-user); }
+.sd-tool.on svg { stroke: var(--sd-user); }
+
+.sd-pad { display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; padding-bottom: 4px; }
+.sd-key {
+  min-height: 58px;
+  border-radius: 12px;
+  background: var(--card);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  color: var(--sd-user);
+}
+.sd-key b { font-size: 28px; font-weight: 700; line-height: 1; }
+.sd-key small { font-size: 10px; font-weight: 700; color: var(--ink); opacity: 0.45; min-height: 12px; }
+.sd-key.done { opacity: 0.25; }
+.sd-key:disabled { opacity: 0.25; }
+@media (hover: hover) { .sd-key:not(:disabled):hover, .sd-tool:not(:disabled):hover { filter: brightness(0.96); } }
+@media (max-height: 640px) {
+  .sd-key { min-height: 46px; }
+  .sd-key b { font-size: 23px; }
+  .sd-stats .stat { min-height: 40px; }
+  .sd-tool span { display: none; }
+}
+
+.sd-col { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.sd-win-grid { grid-template-columns: auto auto; }
+.result-card p { text-align: center; }
+
+/* leaderboard */
+#sd-leaderboard-screen { display: flex; flex-direction: column; gap: 10px; }
+.sd-tabs { grid-template-columns: repeat(4, 1fr); }
+.sd-lb-time { color: var(--sd-user); }

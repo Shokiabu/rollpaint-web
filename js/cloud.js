@@ -5,6 +5,10 @@
 // Firestore layout (see firestore.rules):
 //   users/{uid}        { records, updatedAt }                     private to that user
 //   leaderboard/{uid}  { name, stars, levels, tiles, updatedAt }  readable by anyone, written only by its owner
+//   users/{uid}/sudokuSaves/{difficulty}   in-progress Sudoku game                  private
+//   users/{uid}/sudokuDone/{puzzleId}      best run per solved puzzle               private
+//   sudokuLeaderboard/{difficulty}/entries/{uid}  fastest clean solve, with name   readable by anyone
+// The iOS app (Rollpaint/Cloud/Cloud.swift) uses the same project, accounts and layout.
 
 const SDK = "https://www.gstatic.com/firebasejs/13.5.0/";
 
@@ -98,8 +102,88 @@ export async function deleteAccount(user, password) {
   const batch = F.writeBatch(db);
   batch.delete(F.doc(db, "leaderboard", user.uid));
   batch.delete(F.doc(db, "users", user.uid));
+  for (const sub of ["sudokuSaves", "sudokuDone"]) {
+    const snap = await F.getDocs(F.collection(db, "users", user.uid, sub));
+    for (const d of snap.docs) batch.delete(d.ref);
+  }
+  for (const d of SUDOKU_DIFFICULTIES) batch.delete(F.doc(db, "sudokuLeaderboard", d, "entries", user.uid));
   await batch.commit();
   await A.deleteUser(user);
+}
+
+// ---------- Sudoku ----------
+
+const SUDOKU_DIFFICULTIES = ["easy", "medium", "hard", "expert"];
+
+/**
+ * Everything the account has saved for Sudoku:
+ * { saves: { [difficulty]: save + savedAt }, stats: { done, bestClean } }. savedAt is in ms (server time).
+ */
+export async function pullSudoku(uid) {
+  const { db, F } = await load();
+  const [saves, done, ...entries] = await Promise.all([
+    F.getDocs(F.collection(db, "users", uid, "sudokuSaves")),
+    F.getDocs(F.collection(db, "users", uid, "sudokuDone")),
+    ...SUDOKU_DIFFICULTIES.map((d) => F.getDoc(F.doc(db, "sudokuLeaderboard", d, "entries", uid))),
+  ]);
+  const out = { saves: {}, stats: { done: {}, bestClean: {} } };
+  for (const d of saves.docs) {
+    const { updatedAt, ...save } = d.data();
+    out.saves[d.id] = { ...save, savedAt: updatedAt?.toMillis?.() ?? 0 };
+  }
+  for (const d of done.docs) {
+    const { updatedAt, ...rec } = d.data();
+    out.stats.done[d.id] = rec;
+  }
+  entries.forEach((snap, k) => {
+    if (!snap.exists()) return;
+    const e = snap.data();
+    out.stats.bestClean[SUDOKU_DIFFICULTIES[k]] = { bestSeconds: e.bestSeconds, mistakes: e.mistakes, hints: 0, puzzleId: e.puzzleId, name: e.name };
+  });
+  return out;
+}
+
+/** Saves (or, with save = null, deletes) the in-progress game for one difficulty. */
+export async function pushSudokuSave(uid, difficulty, save) {
+  const { db, F } = await load();
+  const ref = F.doc(db, "users", uid, "sudokuSaves", difficulty);
+  if (!save) return F.deleteDoc(ref);
+  const { puzzleId, values, notes, mistakes, hints, seconds, unranked } = save;
+  await F.setDoc(ref, { puzzleId, values, notes, mistakes, hints, seconds, unranked, updatedAt: F.serverTimestamp() });
+}
+
+/**
+ * Writes solved-puzzle records ({ [puzzleId]: record }) and best clean times ({ [difficulty]: entry }) in one batch.
+ * Leaderboard entries need a name; without one they are skipped.
+ */
+export async function pushSudokuStats(uid, done, bestClean, name) {
+  const { db, F } = await load();
+  const writes = [];
+  for (const [id, r] of Object.entries(done)) {
+    writes.push([F.doc(db, "users", uid, "sudokuDone", id), {
+      difficulty: r.difficulty, bestSeconds: r.bestSeconds, mistakes: r.mistakes, hints: r.hints,
+      solvedAt: Math.floor(r.solvedAt ?? Date.now()), updatedAt: F.serverTimestamp(),
+    }]);
+  }
+  if (name) {
+    for (const [d, e] of Object.entries(bestClean)) {
+      writes.push([F.doc(db, "sudokuLeaderboard", d, "entries", uid), {
+        name, bestSeconds: e.bestSeconds, mistakes: e.mistakes, hints: 0, puzzleId: e.puzzleId, updatedAt: F.serverTimestamp(),
+      }]);
+    }
+  }
+  for (let k = 0; k < writes.length; k += 400) {          // a batch holds at most 500 writes
+    const batch = F.writeBatch(db);
+    for (const [ref, data] of writes.slice(k, k + 400)) batch.set(ref, data);
+    await batch.commit();
+  }
+}
+
+export async function fetchSudokuLeaderboard(difficulty, max = 100) {
+  const { db, F } = await load();
+  const q = F.query(F.collection(db, "sudokuLeaderboard", difficulty, "entries"), F.orderBy("bestSeconds"), F.limit(max));
+  const snap = await F.getDocs(q);
+  return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
 }
 
 /** Short, friendly text for Firebase errors. */

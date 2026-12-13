@@ -5,6 +5,9 @@ rules_version = '2';
 //
 //   users/{uid}        a player's saved progress: only that signed-in player can read or write it
 //   leaderboard/{uid}  public ranking: anyone can read; only the owner can write their own entry, with checked values
+//   users/{uid}/sudokuSaves/{difficulty}          Sudoku game in progress: only that player
+//   users/{uid}/sudokuDone/{puzzleId}             best run per solved Sudoku puzzle: only that player
+//   sudokuLeaderboard/{difficulty}/entries/{uid}  fastest clean Sudoku solve: anyone can read, only the owner writes
 // Everything else is denied.
 
 service cloud.firestore {
@@ -22,6 +25,72 @@ service cloud.firestore {
         && request.resource.data.records.size() <= 50
         && request.resource.data.updatedAt == request.time;
     }
+
+    // ---------- Sudoku ----------
+
+    function isDifficulty(d) {
+      return d in ['easy', 'medium', 'hard', 'expert'];
+    }
+    function isPuzzleId(id, d) {
+      return id is string && id.matches(d + '-[0-9]{3}');
+    }
+    function isCount(x, lo, hi) {
+      return x is int && x >= lo && x <= hi;
+    }
+
+    match /users/{uid}/sudokuSaves/{difficulty} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isDifficulty(difficulty)
+        && request.resource.data.keys().hasOnly(['puzzleId', 'values', 'notes', 'mistakes', 'hints', 'seconds', 'unranked', 'updatedAt'])
+        && isPuzzleId(request.resource.data.puzzleId, difficulty)
+        && request.resource.data.values is string
+        && request.resource.data.values.matches('[0-9]{81}')
+        && request.resource.data.notes is list
+        && request.resource.data.notes.size() == 81
+        && isCount(request.resource.data.mistakes, 0, 3)
+        && isCount(request.resource.data.hints, 0, 81)
+        && isCount(request.resource.data.seconds, 0, 10000000)
+        && request.resource.data.unranked is bool
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /users/{uid}/sudokuDone/{puzzleId} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['difficulty', 'bestSeconds', 'mistakes', 'hints', 'solvedAt', 'updatedAt'])
+        && isDifficulty(request.resource.data.difficulty)
+        && isPuzzleId(puzzleId, request.resource.data.difficulty)
+        && isCount(request.resource.data.bestSeconds, 1, 10000000)
+        && isCount(request.resource.data.mistakes, 0, 3)
+        && isCount(request.resource.data.hints, 0, 81)
+        && request.resource.data.solvedAt is int
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Only clean solves (no hints, fewer than 3 mistakes). A player can only lower (or keep) their time.
+    function isSudokuEntry(difficulty) {
+      return isDifficulty(difficulty)
+        && request.resource.data.keys().hasOnly(['name', 'bestSeconds', 'mistakes', 'hints', 'puzzleId', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 20
+        && isCount(request.resource.data.bestSeconds, 1, 10000000)
+        && isCount(request.resource.data.mistakes, 0, 2)
+        && request.resource.data.hints == 0
+        && isPuzzleId(request.resource.data.puzzleId, difficulty)
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /sudokuLeaderboard/{difficulty}/entries/{uid} {
+      allow read: if true;
+      allow delete: if isOwner(uid);
+      allow create: if isOwner(uid) && isSudokuEntry(difficulty);
+      allow update: if isOwner(uid) && isSudokuEntry(difficulty)
+        && request.resource.data.bestSeconds <= resource.data.bestSeconds;
+    }
+
+    // ---------- Rollpaint ----------
 
     match /leaderboard/{uid} {
       allow read: if true;

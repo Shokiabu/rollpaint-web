@@ -48,6 +48,40 @@ await check("other user can't delete entry", assertFails(deleteDoc(doc(bob, "lea
 await check("owner deletes own entry", assertSucceeds(deleteDoc(doc(alice, "leaderboard/alice"))));
 await check("owner deletes own progress", assertSucceeds(deleteDoc(doc(alice, "users/alice"))));
 
+// Sudoku: private saves and records, public leaderboard of clean solves
+const save = (o = {}) => ({ puzzleId: "easy-001", values: "0".repeat(81), notes: Array(81).fill(0), mistakes: 1, hints: 0,
+  seconds: 120, unranked: false, updatedAt: serverTimestamp(), ...o });
+const done = (o = {}) => ({ difficulty: "easy", bestSeconds: 300, mistakes: 0, hints: 0, solvedAt: 1765000000000, updatedAt: serverTimestamp(), ...o });
+const sEntry = (o = {}) => ({ name: "Alice", bestSeconds: 300, mistakes: 0, hints: 0, puzzleId: "easy-001", updatedAt: serverTimestamp(), ...o });
+
+await check("sudoku: owner saves a game", assertSucceeds(setDoc(doc(alice, "users/alice/sudokuSaves/easy"), save())));
+await check("sudoku: owner reads own saves", assertSucceeds(getDocs(collection(alice, "users/alice/sudokuSaves"))));
+await check("sudoku: other user can't read saves", assertFails(getDoc(doc(bob, "users/alice/sudokuSaves/easy"))));
+await check("sudoku: other user can't write saves", assertFails(setDoc(doc(bob, "users/alice/sudokuSaves/easy"), save())));
+await check("sudoku: unknown difficulty rejected", assertFails(setDoc(doc(alice, "users/alice/sudokuSaves/insane"), save())));
+await check("sudoku: puzzle of another difficulty rejected", assertFails(setDoc(doc(alice, "users/alice/sudokuSaves/easy"), save({ puzzleId: "hard-001" }))));
+await check("sudoku: 4 mistakes rejected", assertFails(setDoc(doc(alice, "users/alice/sudokuSaves/easy"), save({ mistakes: 4 }))));
+await check("sudoku: negative hints rejected", assertFails(setDoc(doc(alice, "users/alice/sudokuSaves/easy"), save({ hints: -1 }))));
+await check("sudoku: bad grid rejected", assertFails(setDoc(doc(alice, "users/alice/sudokuSaves/easy"), save({ values: "x".repeat(81) }))));
+await check("sudoku: owner deletes a save", assertSucceeds(deleteDoc(doc(alice, "users/alice/sudokuSaves/easy"))));
+
+await check("sudoku: owner records a solve", assertSucceeds(setDoc(doc(alice, "users/alice/sudokuDone/easy-001"), done())));
+await check("sudoku: other user can't read solves", assertFails(getDoc(doc(bob, "users/alice/sudokuDone/easy-001"))));
+await check("sudoku: zero time rejected", assertFails(setDoc(doc(alice, "users/alice/sudokuDone/easy-002"), done({ bestSeconds: 0 }))));
+await check("sudoku: fractional time rejected", assertFails(setDoc(doc(alice, "users/alice/sudokuDone/easy-002"), done({ bestSeconds: 1.5 }))));
+await check("sudoku: 3 mistakes allowed in records", assertSucceeds(setDoc(doc(alice, "users/alice/sudokuDone/easy-002"), done({ mistakes: 3, hints: 4 }))));
+await check("sudoku: id/difficulty mismatch rejected", assertFails(setDoc(doc(alice, "users/alice/sudokuDone/easy-003"), done({ difficulty: "hard" }))));
+
+await check("sudoku: owner writes leaderboard entry", assertSucceeds(setDoc(doc(alice, "sudokuLeaderboard/easy/entries/alice"), sEntry())));
+await check("sudoku: anyone reads the leaderboard", assertSucceeds(getDocs(query(collection(anon, "sudokuLeaderboard/easy/entries"), orderBy("bestSeconds"), limit(100)))));
+await check("sudoku: can't write someone else's entry", assertFails(setDoc(doc(bob, "sudokuLeaderboard/easy/entries/alice"), sEntry({ name: "Bob" }))));
+await check("sudoku: entry with hints rejected", assertFails(setDoc(doc(bob, "sudokuLeaderboard/easy/entries/bob"), sEntry({ hints: 1 }))));
+await check("sudoku: entry with 3 mistakes rejected", assertFails(setDoc(doc(bob, "sudokuLeaderboard/easy/entries/bob"), sEntry({ mistakes: 3 }))));
+await check("sudoku: slower time can't replace a faster one", assertFails(setDoc(doc(alice, "sudokuLeaderboard/easy/entries/alice"), sEntry({ bestSeconds: 400 }))));
+await check("sudoku: faster time and new name allowed", assertSucceeds(setDoc(doc(alice, "sudokuLeaderboard/easy/entries/alice"), sEntry({ bestSeconds: 250, name: "Al" }))));
+await check("sudoku: unknown difficulty board rejected", assertFails(setDoc(doc(alice, "sudokuLeaderboard/insane/entries/alice"), sEntry())));
+await check("sudoku: owner deletes own entry", assertSucceeds(deleteDoc(doc(alice, "sudokuLeaderboard/easy/entries/alice"))));
+
 // anything else is closed
 await check("unknown collection closed", assertFails(setDoc(doc(alice, "notes/x"), { a: 1 })));
 await check("unknown collection unreadable", assertFails(getDoc(doc(anon, "notes/x"))));

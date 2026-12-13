@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Rollpaint</title>
-  <meta name="description" content="Slide the ball. Paint every tile. Waste nothing.">
+  <meta name="description" content="Rollpaint and Sudoku: slide-and-paint puzzles and 200 hand-rated Sudoku puzzles.">
   <meta name="theme-color" content="#F6EDE1">
   <meta name="color-scheme" content="light">
   <link rel="manifest" href="manifest.webmanifest">
@@ -17,16 +17,47 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <!-- Home: pick a game -->
+  <main id="home-screen" class="screen" hidden>
+    <nav class="top-bar">
+      <button class="chip account-chip">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+        <span class="account-label">Sign in</span>
+      </button>
+    </nav>
+    <header class="select-header">
+      <div>
+        <h1>Games</h1>
+        <p class="tagline">Pick one to play.</p>
+      </div>
+    </header>
+    <div class="game-cards">
+      <a class="game-card" href="#/rollpaint">
+        <span class="game-icon" style="background:#E2466E" aria-hidden="true"><span class="rp-glyph"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span>
+        <span class="game-text"><b>Rollpaint</b><span>Slide the ball. Paint every tile.</span><em id="home-rp-detail"></em></span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </a>
+      <a class="game-card" href="#/sudoku">
+        <span class="game-icon" style="background:#27A77E" aria-hidden="true"><span class="sd-glyph">9</span></span>
+        <span class="game-text"><b>Sudoku</b><span>Fill the grid. 200 puzzles, 4 levels.</span><em id="home-sd-detail"></em></span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </a>
+    </div>
+  </main>
+
   <!-- Level select -->
   <main id="select-screen" class="screen" hidden>
     <nav class="top-bar">
+      <button class="circle-btn nav-back" id="select-back-btn" aria-label="Back to games">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
       <button class="chip" id="leaderboard-btn">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v3a5 5 0 0 1-10 0zM7 5H4v1a3 3 0 0 0 3 3M17 5h3v1a3 3 0 0 1-3 3M12 12v4M8.5 20h7M10 16h4l.5 4h-5z"/></svg>
         Leaderboard
       </button>
-      <button class="chip" id="account-btn">
+      <button class="chip account-chip">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
-        <span id="account-label">Sign in</span>
+        <span class="account-label">Sign in</span>
       </button>
     </nav>
     <header class="select-header">
@@ -113,6 +144,97 @@
     <ol class="lb-list" id="lb-list"></ol>
   </main>
 
+  <!-- Sudoku: difficulty menu -->
+  <main id="sd-menu-screen" class="screen sd" hidden>
+    <nav class="top-bar">
+      <button class="circle-btn nav-back" id="sd-menu-back" aria-label="Back to games"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button class="chip" id="sd-lb-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v3a5 5 0 0 1-10 0zM7 5H4v1a3 3 0 0 0 3 3M17 5h3v1a3 3 0 0 1-3 3M12 12v4M8.5 20h7M10 16h4l.5 4h-5z"/></svg> Leaderboard</button>
+      <button class="chip account-chip"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span class="account-label">Sign in</span></button>
+    </nav>
+    <header class="select-header">
+      <div>
+        <h1>Sudoku</h1>
+        <p class="tagline">Every puzzle has one solution. No guessing needed.</p>
+      </div>
+    </header>
+    <div class="sd-levels" id="sd-levels"></div>
+    <p class="sd-sync muted small" id="sd-sync"></p>
+  </main>
+
+  <!-- Sudoku: game -->
+  <main id="sd-game-screen" class="screen sd" hidden>
+    <div class="hud-top">
+      <button class="circle-btn" id="sd-back" aria-label="Back to Sudoku menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="title-block">
+        <div class="level-title" id="sd-title">Sudoku</div>
+        <span class="badge" id="sd-puzzle-id"></span>
+      </div>
+      <button class="circle-btn" id="sd-pause" aria-label="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>
+      </button>
+    </div>
+    <div class="sd-stats">
+      <div class="stat"><span class="stat-title">MISTAKES</span><span class="stat-value" id="sd-mistakes">0/3</span></div>
+      <div class="stat"><span class="stat-title">TIME</span><span class="stat-value" id="sd-time">0:00</span></div>
+      <div class="stat"><span class="stat-title">HINTS</span><span class="stat-value" id="sd-hints">0</span></div>
+    </div>
+    <div class="sd-board-wrap">
+      <div class="sd-board" id="sd-board" role="grid" aria-label="Sudoku grid. Arrow keys move, 1 to 9 type, N toggles notes, Backspace erases."></div>
+      <div class="sd-paused" id="sd-paused" hidden>
+        <p>Paused</p>
+        <button class="pill filled" id="sd-resume">Resume</button>
+      </div>
+    </div>
+    <div class="sd-tools">
+      <button class="sd-tool" id="sd-undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span>Undo</span></button>
+      <button class="sd-tool" id="sd-erase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20H8l-4-4 10-10 6 6-7 7"/><path d="M9 11l6 6"/></svg><span>Erase</span></button>
+      <button class="sd-tool" id="sd-notes" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg><span>Notes <b id="sd-notes-state">Off</b></span></button>
+      <button class="sd-tool" id="sd-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg><span>Hint</span></button>
+    </div>
+    <div class="sd-pad" id="sd-pad"></div>
+
+    <div class="result-overlay" id="sd-over" hidden>
+      <div class="result-card">
+        <h2>3 mistakes</h2>
+        <p class="muted small">Game over. You can keep going, but this game won't count for the leaderboard.</p>
+        <div class="sd-col">
+          <button class="pill filled" id="sd-continue">Continue anyway</button>
+          <button class="pill" id="sd-over-new">New puzzle</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="result-overlay" id="sd-win" hidden>
+      <div class="result-card">
+        <h2 id="sd-win-title">Solved!</h2>
+        <div class="result-grid sd-win-grid">
+          <span class="muted">Time</span><b id="sd-w-time"></b>
+          <span class="muted">Mistakes</span><b id="sd-w-mistakes"></b>
+          <span class="muted">Hints</span><b id="sd-w-hints"></b>
+        </div>
+        <p class="muted small" id="sd-w-note"></p>
+        <div class="pill-row">
+          <button class="pill" id="sd-win-menu">Menu</button>
+          <button class="pill filled" id="sd-win-next">Next puzzle</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Sudoku: leaderboard -->
+  <main id="sd-leaderboard-screen" class="screen sd" hidden>
+    <div class="hud-top">
+      <button class="circle-btn" id="sd-lb-back" aria-label="Back to Sudoku menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="level-title">Sudoku leaderboard</div>
+      <button class="circle-btn" id="sd-lb-refresh" aria-label="Refresh">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 4v4.5h4.5"/></svg>
+      </button>
+    </div>
+    <div class="segmented sd-tabs" id="sd-lb-tabs" role="tablist"></div>
+    <p class="lb-hint" id="sd-lb-hint">Fastest clean solves: no hints and fewer than 3 mistakes.</p>
+    <ol class="lb-list" id="sd-lb-list"></ol>
+  </main>
+
   <!-- Account panel -->
   <div class="result-overlay" id="account" hidden>
     <div class="result-card account-card" role="dialog" aria-modal="true" aria-labelledby="account-title">
@@ -120,7 +242,7 @@
 
       <form id="auth-form" class="account-form" novalidate>
         <h2 id="account-title">Sign in</h2>
-        <p class="muted small" id="auth-intro">Save your stars to an account and play on any device.</p>
+        <p class="muted small" id="auth-intro">Save your Rollpaint stars and Sudoku games to an account. The same account works in the iPhone app.</p>
         <div class="segmented" role="tablist">
           <button type="button" id="tab-signin" class="on">Sign in</button>
           <button type="button" id="tab-signup">Create account</button>
@@ -155,7 +277,7 @@
         <button class="pill" id="signout-btn" type="button">Sign out</button>
         <details class="danger">
           <summary>Delete account</summary>
-          <p class="muted small">Removes your account, saved progress and leaderboard entry. This can't be undone. Progress on this device stays.</p>
+          <p class="muted small">Removes your account, saved progress (Rollpaint and Sudoku) and leaderboard entries. This can't be undone. Progress on this device stays.</p>
           <input id="delete-password" type="password" autocomplete="current-password" placeholder="Your password">
           <button class="pill danger-pill" id="delete-btn" type="button">Delete my account</button>
         </details>

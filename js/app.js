@@ -3,6 +3,7 @@ import { GameEngine, stars, isUnlocked, recordWin } from "./engine.js";
 import { BoardView, paintFor } from "./board.js";
 import { mergeProgress, sameProgress, leaderboardStats, rankEntries, cleanName } from "./progress.js";
 import * as cloud from "./cloud.js";
+import { initSudoku, routeSudoku, syncSudoku, solvedSummary } from "./sudoku/ui.js";
 
 const PROGRESS_KEY = "rollpaint.progress.v2";
 const $ = (id) => document.getElementById(id);
@@ -25,8 +26,10 @@ let levels = [];
 let progress = loadProgress();
 let game = null; // active Game
 
+const SCREENS = ["home-screen", "select-screen", "game-screen", "leaderboard-screen", "sd-menu-screen", "sd-game-screen", "sd-leaderboard-screen"];
 function showScreen(id) {
-  for (const s of ["select-screen", "game-screen", "leaderboard-screen"]) $(s).hidden = s !== id;
+  for (const s of SCREENS) $(s).hidden = s !== id;
+  document.documentElement.classList.toggle("sd-mode", id.startsWith("sd-")); // Sudoku follows the system dark mode
 }
 
 // ---------- small views ----------
@@ -40,6 +43,18 @@ function starRow(count, size) {
       `<svg class="${i < count ? "on" : ""}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`);
   }
   return span;
+}
+
+// ---------- home ----------
+
+function showHome() {
+  game?.destroy();
+  game = null;
+  showScreen("home-screen");
+  document.title = "Rollpaint · Games";
+  const total = Object.values(progress.records).reduce((n, r) => n + r.stars, 0);
+  $("home-rp-detail").textContent = `${total}/${levels.length * 3} ★`;
+  $("home-sd-detail").textContent = solvedSummary();
 }
 
 // ---------- level select ----------
@@ -196,7 +211,7 @@ class Game {
       $("r-opt-tiles").textContent = level.optimalTiles;
       const hasNext = level.id < levels.length && isUnlocked(progress, level.id + 1);
       $("next-btn").textContent = hasNext ? "Next" : "Levels";
-      $("next-btn").onclick = () => { location.hash = hasNext ? `#/level/${level.id + 1}` : "#/"; };
+      $("next-btn").onclick = () => { location.hash = hasNext ? `#/level/${level.id + 1}` : "#/rollpaint"; };
     }
   }
 }
@@ -215,15 +230,21 @@ function showGame(level) {
 
 // ---------- routing ----------
 
-function route() {
-  if (location.hash === "#/leaderboard") { showLeaderboard(); window.scrollTo(0, 0); return; }
-  const m = location.hash.match(/^#\/level\/(\d+)$/);
+// #/ games · #/rollpaint levels · #/level/N · #/leaderboard · #/sudoku… (js/sudoku/ui.js)
+async function route() {
+  const hash = location.hash;
+  if (await routeSudoku(hash)) { game?.destroy(); game = null; window.scrollTo(0, 0); return; }
+  if (hash === "#/leaderboard") { showLeaderboard(); window.scrollTo(0, 0); return; }
+  const m = hash.match(/^#\/level\/(\d+)$/);
   const id = m ? Number(m[1]) : 0;
   const level = levels.find((l) => l.id === id);
   if (level && isUnlocked(progress, id)) showGame(level);
-  else {
-    if (m) history.replaceState(null, "", "#/");
+  else if (m || hash === "#/rollpaint") {
+    if (m) history.replaceState(null, "", "#/rollpaint");
     showSelect();
+  } else {
+    if (hash && hash !== "#/") history.replaceState(null, "", "#/");
+    showHome();
   }
   window.scrollTo(0, 0);
 }
@@ -264,10 +285,11 @@ function setupInput() {
     const dir = KEYS[e.key];
     if (dir) { e.preventDefault(); game.handle(dir); }
     else if (e.key === "r" && !game.showResult) game.restart();
-    else if (e.key === "Escape") location.hash = "#/";
+    else if (e.key === "Escape") location.hash = "#/rollpaint";
   });
 
-  $("back-btn").onclick = () => { location.hash = "#/"; };
+  $("back-btn").onclick = () => { location.hash = "#/rollpaint"; };
+  $("select-back-btn").onclick = () => { location.hash = "#/"; };
   $("restart-icon-btn").onclick = () => game?.restart();
   $("restart-btn").onclick = () => game?.restart();
   $("solution-btn").onclick = () => game?.startSolution();
@@ -276,7 +298,7 @@ function setupInput() {
   $("auto-btn").onclick = () => game?.toggleAutoPlay();
   $("retry-btn").onclick = () => game?.restart();
   $("leaderboard-btn").onclick = () => { location.hash = "#/leaderboard"; };
-  $("lb-back-btn").onclick = () => { location.hash = "#/"; };
+  $("lb-back-btn").onclick = () => { location.hash = "#/rollpaint"; };
   $("lb-refresh-btn").onclick = () => showLeaderboard();
 }
 
@@ -318,8 +340,12 @@ async function syncDown(u) {
   }
 }
 
+function setAccountLabels(text) {
+  for (const el of document.querySelectorAll(".account-label")) el.textContent = text;
+}
+
 function updateAccountUI() {
-  $("account-label").textContent = user ? (cleanName(user.displayName) ?? "Account") : "Sign in";
+  setAccountLabels(user ? (cleanName(user.displayName) ?? "Account") : "Sign in");
   $("auth-form").hidden = !!user;
   $("account-view").hidden = !user;
   if (user) {
@@ -359,7 +385,7 @@ async function busy(button, task) {
 }
 
 function setupAccount() {
-  $("account-btn").onclick = openAccount;
+  for (const b of document.querySelectorAll(".account-chip")) b.onclick = openAccount;
   $("account-close").onclick = closeAccount;
   $("account").addEventListener("click", (e) => { if (e.target === $("account")) closeAccount(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("account").hidden) closeAccount(); });
@@ -384,6 +410,7 @@ function setupAccount() {
         if (authMode === "signup") {
           await cloud.signUp(email, password, name);
           syncUp(); // the name is set just after the account is created, so save the leaderboard entry again
+          syncSudoku();
         } else {
           await cloud.signIn(email, password);
         }
@@ -422,6 +449,7 @@ function setupAccount() {
         await cloud.setName(user, name);
         updateAccountUI();
         syncUp();
+        syncSudoku(); // puts the new name on the Sudoku leaderboard entries too
         $("account-ok").textContent = "Name saved.";
       } catch (e) { $("account-error").textContent = cloud.errorText(e); }
     });
@@ -450,9 +478,10 @@ function setupAccount() {
     const changed = (u?.uid ?? null) !== (user?.uid ?? null);
     user = u;
     updateAccountUI();
-    if (u && changed) syncDown(u);
+    if (u && changed) { syncDown(u); syncSudoku(); }
     if (!$("leaderboard-screen").hidden) showLeaderboard();
-  }).catch(() => { $("account-label").textContent = "Offline"; });
+    if (!$("sd-leaderboard-screen").hidden || !$("sd-menu-screen").hidden) route();
+  }).catch(() => { setAccountLabels("Offline"); });
 }
 
 // ---------- leaderboard ----------
@@ -513,6 +542,7 @@ async function main() {
     document.body.innerHTML = `<p style="padding:24px;font:16px system-ui">Couldn't load levels.json. If you opened index.html directly from Finder, run a local server instead (see README).</p>`;
     return;
   }
+  initSudoku({ cloud, showScreen, openAccount, getUser: () => user, nameOf: (u) => cleanName(u?.displayName) });
   window.addEventListener("hashchange", route);
   route();
   setupAccount();
