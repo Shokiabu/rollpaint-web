@@ -1,0 +1,49 @@
+rules_version = '2';
+
+// Rollpaint web: security rules for Firestore.
+// Paste this whole file into Firebase console → Firestore Database → Rules, then click Publish.
+//
+//   users/{uid}        a player's saved progress: only that signed-in player can read or write it
+//   leaderboard/{uid}  public ranking: anyone can read; only the owner can write their own entry, with checked values
+// Everything else is denied.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['records', 'updatedAt'])
+        && request.resource.data.records is map
+        && request.resource.data.records.size() <= 50
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /leaderboard/{uid} {
+      allow read: if true;
+      allow delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['name', 'stars', 'levels', 'tiles', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 20
+        && request.resource.data.levels is int
+        && request.resource.data.levels >= 1
+        && request.resource.data.levels <= 50
+        && request.resource.data.stars is int
+        && request.resource.data.stars >= request.resource.data.levels
+        && request.resource.data.stars <= request.resource.data.levels * 3
+        && request.resource.data.tiles is int
+        && request.resource.data.tiles >= 0
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

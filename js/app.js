@@ -1,6 +1,8 @@
 // Screens, input and saved progress. Same behavior as the iOS GameController / GameView / LevelSelectView.
 import { GameEngine, stars, isUnlocked, recordWin } from "./engine.js";
 import { BoardView, paintFor } from "./board.js";
+import { mergeProgress, sameProgress, leaderboardStats, rankEntries, cleanName } from "./progress.js";
+import * as cloud from "./cloud.js";
 
 const PROGRESS_KEY = "rollpaint.progress.v2";
 const $ = (id) => document.getElementById(id);
@@ -16,11 +18,16 @@ function loadProgress() {
 }
 function saveProgress() {
   try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch { /* private mode: keep in memory */ }
+  syncUp();
 }
 
 let levels = [];
 let progress = loadProgress();
 let game = null; // active Game
+
+function showScreen(id) {
+  for (const s of ["select-screen", "game-screen", "leaderboard-screen"]) $(s).hidden = s !== id;
+}
 
 // ---------- small views ----------
 
@@ -40,8 +47,7 @@ function starRow(count, size) {
 function showSelect() {
   game?.destroy();
   game = null;
-  $("game-screen").hidden = true;
-  $("select-screen").hidden = false;
+  showScreen("select-screen");
   document.title = "Rollpaint";
 
   const total = Object.values(progress.records).reduce((n, r) => n + r.stars, 0);
@@ -197,8 +203,7 @@ class Game {
 
 function showGame(level) {
   game?.destroy();
-  $("select-screen").hidden = true;
-  $("game-screen").hidden = false;
+  showScreen("game-screen");
   document.title = `Rollpaint · Level ${level.id}`;
   $("level-title").textContent = `Level ${level.id}`;
   $("difficulty").textContent = level.difficulty;
@@ -211,6 +216,7 @@ function showGame(level) {
 // ---------- routing ----------
 
 function route() {
+  if (location.hash === "#/leaderboard") { showLeaderboard(); window.scrollTo(0, 0); return; }
   const m = location.hash.match(/^#\/level\/(\d+)$/);
   const id = m ? Number(m[1]) : 0;
   const level = levels.find((l) => l.id === id);
@@ -269,6 +275,231 @@ function setupInput() {
   $("next-step-btn").onclick = () => game?.nextSolutionStep();
   $("auto-btn").onclick = () => game?.toggleAutoPlay();
   $("retry-btn").onclick = () => game?.restart();
+  $("leaderboard-btn").onclick = () => { location.hash = "#/leaderboard"; };
+  $("lb-back-btn").onclick = () => { location.hash = "#/"; };
+  $("lb-refresh-btn").onclick = () => showLeaderboard();
+}
+
+// ---------- accounts + cloud sync ----------
+
+let user = null;          // Firebase user, or null when signed out
+let syncChain = Promise.resolve();
+let authMode = "signin";  // or "signup"
+
+function setSyncStatus(text) { $("sync-status").textContent = text; }
+
+/** Saves local progress (and the leaderboard entry) to the signed-in account. Writes run one at a time. */
+function syncUp() {
+  if (!user) return;
+  const u = user;
+  setSyncStatus("Saving…");
+  syncChain = syncChain
+    .then(() => cloud.pushProgress(u.uid, progress, cleanName(u.displayName), leaderboardStats(progress)))
+    .then(() => { if (user === u) setSyncStatus("✓ Progress saved to your account"); })
+    .catch((e) => { if (user === u) setSyncStatus("Not saved: " + cloud.errorText(e)); });
+}
+
+/** After sign-in: combine this device's progress with the account's (best result per level wins). */
+async function syncDown(u) {
+  setSyncStatus("Loading your progress…");
+  try {
+    const remote = await cloud.pullProgress(u.uid);
+    if (user !== u) return;
+    const merged = mergeProgress(progress, remote);
+    if (!sameProgress(merged, progress)) {
+      progress = merged;
+      try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch { /* ignore */ }
+      if (!$("select-screen").hidden) showSelect();
+    }
+    if (!remote || !sameProgress(merged, remote)) syncUp();
+    else setSyncStatus("✓ Progress saved to your account");
+  } catch (e) {
+    if (user === u) setSyncStatus("Couldn't load progress: " + cloud.errorText(e));
+  }
+}
+
+function updateAccountUI() {
+  $("account-label").textContent = user ? (cleanName(user.displayName) ?? "Account") : "Sign in";
+  $("auth-form").hidden = !!user;
+  $("account-view").hidden = !user;
+  if (user) {
+    $("account-email").textContent = user.email ?? "";
+    $("rename-input").value = user.displayName ?? "";
+  }
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const signup = mode === "signup";
+  $("tab-signin").classList.toggle("on", !signup);
+  $("tab-signup").classList.toggle("on", signup);
+  $("name-field").hidden = !signup;
+  $("account-title").textContent = signup ? "Create account" : "Sign in";
+  $("auth-submit").textContent = signup ? "Create account" : "Sign in";
+  $("auth-password").autocomplete = signup ? "new-password" : "current-password";
+  $("forgot-btn").hidden = signup;
+  $("auth-error").textContent = "";
+  $("auth-ok").textContent = "";
+}
+
+function openAccount() {
+  updateAccountUI();
+  $("account").hidden = false;
+  for (const id of ["auth-error", "auth-ok", "account-error", "account-ok"]) $(id).textContent = "";
+}
+function closeAccount() {
+  $("account").hidden = true;
+  $("auth-password").value = "";
+  $("delete-password").value = "";
+}
+
+async function busy(button, task) {
+  button.disabled = true;
+  try { await task(); } finally { button.disabled = false; }
+}
+
+function setupAccount() {
+  $("account-btn").onclick = openAccount;
+  $("account-close").onclick = closeAccount;
+  $("account").addEventListener("click", (e) => { if (e.target === $("account")) closeAccount(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("account").hidden) closeAccount(); });
+  $("tab-signin").onclick = () => setAuthMode("signin");
+  $("tab-signup").onclick = () => setAuthMode("signup");
+
+  $("auth-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const email = $("auth-email").value.trim(), password = $("auth-password").value;
+    const err = (t) => { $("auth-error").textContent = t; };
+    err("");
+    if (!email) return err("Enter your email.");
+    if (!password) return err("Enter your password.");
+    let name = null;
+    if (authMode === "signup") {
+      name = cleanName($("auth-name").value);
+      if (!name) return err("Pick a leaderboard name (1–20 characters). Everyone can see it.");
+      if (password.length < 6) return err("Use a password with at least 6 characters.");
+    }
+    busy($("auth-submit"), async () => {
+      try {
+        if (authMode === "signup") {
+          await cloud.signUp(email, password, name);
+          syncUp(); // the name is set just after the account is created, so save the leaderboard entry again
+        } else {
+          await cloud.signIn(email, password);
+        }
+        $("auth-password").value = "";
+      } catch (e2) { err(cloud.errorText(e2)); }
+    });
+  });
+
+  $("forgot-btn").onclick = () => {
+    const email = $("auth-email").value.trim();
+    $("auth-ok").textContent = "";
+    if (!email) { $("auth-error").textContent = "Type your email above first, then tap “Forgot password?”."; return; }
+    $("auth-error").textContent = "";
+    busy($("forgot-btn"), async () => {
+      try {
+        await cloud.resetPassword(email);
+        $("auth-ok").textContent = "If there's an account for that email, a reset link is on its way. Check your spam folder too.";
+      } catch (e) {
+        // Don't reveal whether an account exists; only show connection-type problems.
+        if (e?.code === "auth/invalid-email" || e?.code === "auth/network-request-failed" || e?.code === "auth/too-many-requests") {
+          $("auth-error").textContent = cloud.errorText(e);
+        } else {
+          $("auth-ok").textContent = "If there's an account for that email, a reset link is on its way. Check your spam folder too.";
+        }
+      }
+    });
+  };
+
+  $("rename-btn").onclick = () => {
+    const name = cleanName($("rename-input").value);
+    $("account-error").textContent = "";
+    $("account-ok").textContent = "";
+    if (!name) { $("account-error").textContent = "Names must be 1–20 characters."; return; }
+    busy($("rename-btn"), async () => {
+      try {
+        await cloud.setName(user, name);
+        updateAccountUI();
+        syncUp();
+        $("account-ok").textContent = "Name saved.";
+      } catch (e) { $("account-error").textContent = cloud.errorText(e); }
+    });
+  };
+
+  $("signout-btn").onclick = () => busy($("signout-btn"), async () => {
+    try { await cloud.signOut(); closeAccount(); } catch (e) { $("account-error").textContent = cloud.errorText(e); }
+  });
+
+  $("delete-btn").onclick = () => {
+    const password = $("delete-password").value;
+    $("account-error").textContent = "";
+    if (!password) { $("account-error").textContent = "Enter your password to confirm."; return; }
+    busy($("delete-btn"), async () => {
+      try {
+        await syncChain;            // let any save in flight finish so nothing is left behind
+        await cloud.deleteAccount(user, password);
+        closeAccount();
+      } catch (e) { $("account-error").textContent = cloud.errorText(e); }
+    });
+  };
+
+  setAuthMode("signin");
+  updateAccountUI();
+  cloud.watchUser((u) => {
+    const changed = (u?.uid ?? null) !== (user?.uid ?? null);
+    user = u;
+    updateAccountUI();
+    if (u && changed) syncDown(u);
+    if (!$("leaderboard-screen").hidden) showLeaderboard();
+  }).catch(() => { $("account-label").textContent = "Offline"; });
+}
+
+// ---------- leaderboard ----------
+
+let leaderboardRequest = 0;
+
+async function showLeaderboard() {
+  game?.destroy();
+  game = null;
+  showScreen("leaderboard-screen");
+  document.title = "Rollpaint · Leaderboard";
+  const list = $("lb-list");
+  const message = (text) => {
+    const li = document.createElement("li");
+    li.className = "lb-message";
+    li.textContent = text;
+    list.replaceChildren(li);
+  };
+  $("lb-hint").textContent = user
+    ? "Most stars first. Ties go to fewer tiles used."
+    : "Most stars first. Sign in to put your name on the board.";
+  message("Loading…");
+  const req = ++leaderboardRequest;
+  try {
+    const entries = rankEntries(await cloud.fetchLeaderboard(100));
+    if (req !== leaderboardRequest) return;
+    if (!entries.length) return message("No one is on the board yet. Finish a level while signed in to be first!");
+    list.replaceChildren(...entries.map((e, i) => {
+      const li = document.createElement("li");
+      li.className = "lb-row" + (user && e.uid === user.uid ? " me" : "");
+      const cells = [
+        ["lb-rank", String(i + 1)],
+        ["lb-name", e.name],                                   // textContent: names are never treated as HTML
+        ["lb-levels", `${e.levels} lvl`],
+        ["lb-stars", `★ ${e.stars}`],
+      ];
+      for (const [cls, text] of cells) {
+        const span = document.createElement("span");
+        span.className = cls;
+        span.textContent = text;
+        li.append(span);
+      }
+      return li;
+    }));
+  } catch (e) {
+    if (req === leaderboardRequest) message("Couldn't load the leaderboard. " + cloud.errorText(e));
+  }
 }
 
 // ---------- start ----------
@@ -284,6 +515,7 @@ async function main() {
   }
   window.addEventListener("hashchange", route);
   route();
+  setupAccount();
 }
 
 main();
