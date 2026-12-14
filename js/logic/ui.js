@@ -62,6 +62,8 @@ let lbDifficulty = {};
 let cloudChain = Promise.resolve();
 let cloudTimer = 0;
 let lastLocalSave = 0;
+let revealTimer = 0;            // Sun & Moon: shows broken rules a moment after the last move
+const REVEAL_DELAY = 1000;
 let shown = null;              // what's on the board now, to animate only changed cells
 let gesture = null;
 
@@ -286,8 +288,8 @@ function render() {
   if (!game) return;
   const g = game, n = g.n;
   const cells = $("lp-board").children;
-  const bad = g.conflicts();
   const kind = g.level.game;
+  const bad = kind === "sunmoon" ? g.shownConflicts() : g.conflicts();
   const now = kind === "path" ? null : g.cells.slice();
   const onPath = kind === "path" ? new Set(g.path) : null;
   for (let i = 0; i < n * n; i++) {
@@ -312,7 +314,7 @@ function render() {
   }
   shown = now;
   if (kind === "sunmoon") {
-    const broken = g.brokenSigns();
+    const broken = g.shownBrokenSigns();
     [...$("lp-board").querySelectorAll(".lp-sign")].forEach((s, k) => s.classList.toggle("bad", broken[k]));
   }
   if (kind === "path") {
@@ -371,7 +373,20 @@ function haptic() { navigator.vibrate?.(8); }
 function afterMove({ feedback = true } = {}) {
   if (!game) return;
   if (feedback) haptic();
-  if (game.isWon) return win();
+  if (game.isWon) { clearTimeout(revealTimer); return win(); }
+  if (game.level.game === "sunmoon") {
+    clearTimeout(revealTimer);
+    revealTimer = setTimeout(revealNow, REVEAL_DELAY);
+  }
+  persist();
+  render();
+}
+
+/** Sun & Moon: turn new broken rules red (and count the mistake) once the player has had a moment. */
+function revealNow() {
+  clearTimeout(revealTimer);
+  if (!game || game.level.game !== "sunmoon" || game.isWon) return;
+  if (game.reveal()) navigator.vibrate?.([12, 60, 12]);
   persist();
   render();
 }
@@ -439,8 +454,10 @@ function doHint() {
   afterMove();
 }
 
-function doUndo() { if (game?.undo()) { clearHint(); afterMove({ feedback: false }); } }
-function doRestart() { if (game?.restart()) { clearHint(); messageText = "Board cleared. The clock keeps running (Undo brings it back)."; afterMove(); } }
+function doUndo() { if (game?.undo()) { clearHint(); syncReveal(); afterMove({ feedback: false }); } }
+function doRestart() { if (game?.restart()) { clearHint(); syncReveal(); messageText = "Board cleared. The clock keeps running (Undo brings it back)."; afterMove(); } }
+/** Undo / Restart in Sun & Moon: no waiting and no mistake for what they bring back. */
+function syncReveal() { if (game?.level.game === "sunmoon") { clearTimeout(revealTimer); game.syncRevealed(); } }
 
 // ---------- game: start, win ----------
 
@@ -670,6 +687,7 @@ export async function routeLogic(hash) {
 /** Leaving the game screen: save now and forget the game (it's restored from the save next time). */
 function leaveGame() {
   if (!game) return;
+  revealNow(); // a broken rule left on the board still counts
   if (!game.isWon) persist({ flush: true });
   game = null;
   paused = false;

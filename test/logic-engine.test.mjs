@@ -103,7 +103,27 @@ test("sun & moon: givens locked, triples and signs are red, win", () => {
     g.setValue(b, t === "=" ? 2 : 1);
     assert.ok(g.conflicts().has(a) && g.conflicts().has(b));
     assert.ok(g.brokenSigns().some(Boolean));
-    assert.ok(g.mistakes >= 1);
+    // not judged straight away: nothing red and no mistake until the screen reveals it
+    assert.equal(g.shownConflicts().size, 0);
+    assert.ok(!g.shownBrokenSigns().some(Boolean));
+    assert.equal(g.mistakes, 0);
+    assert.equal(g.reveal(), true);
+    assert.ok(g.shownConflicts().has(a) && g.shownBrokenSigns().some(Boolean));
+    assert.equal(g.mistakes, 1);
+    assert.equal(g.reveal(), false, "the same broken rule doesn't count twice");
+    // fixing it clears the red at once
+    g.setValue(b, 0);
+    assert.equal(g.shownConflicts().size, 0);
+    // a wrong move changed back before the reveal is not a mistake
+    g.setValue(b, t === "=" ? 2 : 1);
+    g.setValue(b, 0);
+    assert.equal(g.reveal(), false);
+    assert.equal(g.mistakes, 1);
+    // undo bringing a broken rule back doesn't count again
+    g.undo();
+    g.syncRevealed();
+    assert.equal(g.reveal(), false);
+    assert.equal(g.mistakes, 1);
   }
   // three suns in a row
   const h = new SunMoonGame({ ...level, givens: "0".repeat(36), signs: [] });

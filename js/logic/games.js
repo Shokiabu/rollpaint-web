@@ -256,6 +256,7 @@ export class SunMoonGame extends LogicGame {
     this.solution = [...level.solution].map(Number);
     const fromSave = save?.board?.length === 36 ? [...save.board].map(Number) : null;
     this.cells = fromSave ? fromSave.map((v, i) => this.givens[i] || v) : this.givens.slice();
+    this.revealed = this.conflicts();
   }
 
   snapshot() { return this.cells.slice(); }
@@ -275,8 +276,32 @@ export class SunMoonGame extends LogicGame {
     const before = this.conflicts();
     this.remember();
     this.cells[i] = v;
-    this.moved(before);
+    this.started = true; // no instant judgement: the screen calls reveal() a moment later
     return true;
+  }
+
+  /**
+   * Sun & Moon doesn't flag a broken rule the instant you make a move (with only two symbols that would give the
+   * answer away). The screen calls reveal() a second after the last move: new broken rules turn red then, and a
+   * mistake counts only if the broken rule is still on the board. Returns true when a new mistake was counted.
+   */
+  reveal() {
+    const now = this.conflicts();
+    const fresh = [...now].some((i) => !this.revealed.has(i));
+    if (fresh) this.mistakes++;
+    this.revealed = now;
+    return fresh;
+  }
+
+  /** After undo / restart: show what's on the board as it is, without counting a mistake. */
+  syncRevealed() { this.revealed = this.conflicts(); }
+
+  /** Red cells: broken rules that were revealed and still hold (fixing one clears it at once). */
+  shownConflicts() { return new Set([...this.conflicts()].filter((i) => this.revealed.has(i))); }
+
+  /** Red signs, same idea. */
+  shownBrokenSigns() {
+    return this.brokenSigns().map((b, k) => b && this.revealed.has(this.level.signs[k][0]) && this.revealed.has(this.level.signs[k][1]));
   }
 
   /** Cells that break a rule: more than 3 of a symbol in a line, three in a row, or a broken sign. */
