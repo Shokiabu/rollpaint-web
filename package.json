@@ -3,8 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/replay-solutions.mjs && node test/progress.test.mjs && node test/sudoku-puzzles.test.mjs && node test/sudoku-engine.test.mjs",
+    "test": "node test/replay-solutions.mjs && node test/progress.test.mjs && node test/sudoku-puzzles.test.mjs && node test/sudoku-engine.test.mjs && node test/logic-levels.test.mjs && node test/logic-engine.test.mjs",
     "sudoku:generate": "node tools/sudoku-gen.mjs",
+    "crowns:generate": "node tools/crowns-gen.mjs",
+    "sunmoon:generate": "node tools/sunmoon-gen.mjs",
+    "path:generate": "node tools/path-gen.mjs",
     "test:rules": "firebase emulators:exec --only firestore --project demo-rollpaint \"node test/firestore-rules.test.mjs\"",
     "start": "python3 -m http.server 8000"
   },

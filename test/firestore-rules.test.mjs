@@ -82,6 +82,38 @@ await check("sudoku: faster time and new name allowed", assertSucceeds(setDoc(do
 await check("sudoku: unknown difficulty board rejected", assertFails(setDoc(doc(alice, "sudokuLeaderboard/insane/entries/alice"), sEntry())));
 await check("sudoku: owner deletes own entry", assertSucceeds(deleteDoc(doc(alice, "sudokuLeaderboard/easy/entries/alice"))));
 
+// Crowns, Sun & Moon, Path: private saves and records, public leaderboard of clean solves
+const pSave = (o = {}) => ({ game: "crowns", board: "0120".repeat(9), seconds: 42, hints: 1, mistakes: 2, hintSteps: [3, -1], updatedAt: serverTimestamp(), ...o });
+const pDone = (o = {}) => ({ game: "crowns", difficulty: "easy", bestSeconds: 61, hints: 0, mistakes: 1, solvedAt: 1765000000000, updatedAt: serverTimestamp(), ...o });
+const pEntry = (o = {}) => ({ name: "Alice", bestSeconds: 61, hints: 0, levelId: "crowns-easy-07", updatedAt: serverTimestamp(), ...o });
+
+await check("logic: owner saves a level", assertSucceeds(setDoc(doc(alice, "users/alice/puzzleSaves/crowns-easy-07"), pSave())));
+await check("logic: path board with dots allowed", assertSucceeds(setDoc(doc(alice, "users/alice/puzzleSaves/path-hard-30"), pSave({ game: "path", board: "0.1.9.17" }))));
+await check("logic: other user can't read saves", assertFails(getDoc(doc(bob, "users/alice/puzzleSaves/crowns-easy-07"))));
+await check("logic: other user can't write saves", assertFails(setDoc(doc(bob, "users/alice/puzzleSaves/crowns-easy-07"), pSave())));
+await check("logic: unknown level id rejected", assertFails(setDoc(doc(alice, "users/alice/puzzleSaves/crowns-easy-31"), pSave())));
+await check("logic: unknown game rejected", assertFails(setDoc(doc(alice, "users/alice/puzzleSaves/chess-easy-01"), pSave({ game: "chess" }))));
+await check("logic: game must match the level id", assertFails(setDoc(doc(alice, "users/alice/puzzleSaves/path-easy-01"), pSave())));
+await check("logic: negative hints rejected", assertFails(setDoc(doc(alice, "users/alice/puzzleSaves/crowns-easy-07"), pSave({ hints: -1 }))));
+await check("logic: bad board rejected", assertFails(setDoc(doc(alice, "users/alice/puzzleSaves/crowns-easy-07"), pSave({ board: "<script>" }))));
+await check("logic: owner deletes a save", assertSucceeds(deleteDoc(doc(alice, "users/alice/puzzleSaves/crowns-easy-07"))));
+
+await check("logic: owner records a solve", assertSucceeds(setDoc(doc(alice, "users/alice/puzzleDone/crowns-easy-07"), pDone())));
+await check("logic: other user can't read solves", assertFails(getDoc(doc(bob, "users/alice/puzzleDone/crowns-easy-07"))));
+await check("logic: zero time rejected", assertFails(setDoc(doc(alice, "users/alice/puzzleDone/crowns-easy-08"), pDone({ bestSeconds: 0 }))));
+await check("logic: difficulty must match the level id", assertFails(setDoc(doc(alice, "users/alice/puzzleDone/crowns-easy-08"), pDone({ difficulty: "hard" }))));
+await check("logic: hinted solves allowed in records", assertSucceeds(setDoc(doc(alice, "users/alice/puzzleDone/crowns-easy-08"), pDone({ hints: 3 }))));
+
+await check("logic: owner writes leaderboard entry", assertSucceeds(setDoc(doc(alice, "puzzleLeaderboard/crowns-easy/entries/alice"), pEntry())));
+await check("logic: anyone reads the leaderboard", assertSucceeds(getDocs(query(collection(anon, "puzzleLeaderboard/crowns-easy/entries"), orderBy("bestSeconds"), limit(100)))));
+await check("logic: can't write someone else's entry", assertFails(setDoc(doc(bob, "puzzleLeaderboard/crowns-easy/entries/alice"), pEntry({ name: "Bob" }))));
+await check("logic: entry with hints rejected", assertFails(setDoc(doc(bob, "puzzleLeaderboard/crowns-easy/entries/bob"), pEntry({ hints: 1 }))));
+await check("logic: level from another board rejected", assertFails(setDoc(doc(bob, "puzzleLeaderboard/crowns-easy/entries/bob"), pEntry({ levelId: "crowns-hard-07" }))));
+await check("logic: slower time can't replace a faster one", assertFails(setDoc(doc(alice, "puzzleLeaderboard/crowns-easy/entries/alice"), pEntry({ bestSeconds: 99 }))));
+await check("logic: faster time allowed", assertSucceeds(setDoc(doc(alice, "puzzleLeaderboard/crowns-easy/entries/alice"), pEntry({ bestSeconds: 40, levelId: "crowns-easy-02" }))));
+await check("logic: unknown board rejected", assertFails(setDoc(doc(alice, "puzzleLeaderboard/crowns-expert/entries/alice"), pEntry())));
+await check("logic: owner deletes own entry", assertSucceeds(deleteDoc(doc(alice, "puzzleLeaderboard/crowns-easy/entries/alice"))));
+
 // anything else is closed
 await check("unknown collection closed", assertFails(setDoc(doc(alice, "notes/x"), { a: 1 })));
 await check("unknown collection unreadable", assertFails(getDoc(doc(anon, "notes/x"))));

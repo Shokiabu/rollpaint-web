@@ -8,7 +8,10 @@
 //   users/{uid}/sudokuSaves/{difficulty}   in-progress Sudoku game                  private
 //   users/{uid}/sudokuDone/{puzzleId}      best run per solved puzzle               private
 //   sudokuLeaderboard/{difficulty}/entries/{uid}  fastest clean solve, with name   readable by anyone
-// The iOS app has no accounts; it only reads sudokuLeaderboard (public) to show the same boards.
+//   users/{uid}/puzzleSaves/{levelId}      in-progress Crowns / Sun & Moon / Path level    private
+//   users/{uid}/puzzleDone/{levelId}       best run per solved level                       private
+//   puzzleLeaderboard/{game-difficulty}/entries/{uid}  fastest clean solve (0 hints)       readable by anyone
+// The iOS app has no accounts; it only reads sudokuLeaderboard and puzzleLeaderboard (public) to show the same boards.
 
 const SDK = "https://www.gstatic.com/firebasejs/13.5.0/";
 
@@ -107,6 +110,17 @@ export async function deleteAccount(user, password) {
     for (const d of snap.docs) batch.delete(d.ref);
   }
   for (const d of SUDOKU_DIFFICULTIES) batch.delete(F.doc(db, "sudokuLeaderboard", d, "entries", user.uid));
+  const more = [];
+  for (const sub of ["puzzleSaves", "puzzleDone"]) {
+    const snap = await F.getDocs(F.collection(db, "users", user.uid, sub));
+    for (const d of snap.docs) more.push(d.ref);
+  }
+  for (const b of LOGIC_BOARDS) more.push(F.doc(db, "puzzleLeaderboard", b, "entries", user.uid));
+  for (let k = 0; k < more.length; k += 400) {            // a batch holds at most 500 writes
+    const extra = F.writeBatch(db);
+    for (const ref of more.slice(k, k + 400)) extra.delete(ref);
+    await extra.commit();
+  }
   await batch.commit();
   await A.deleteUser(user);
 }
@@ -182,6 +196,78 @@ export async function pushSudokuStats(uid, done, bestClean, name) {
 export async function fetchSudokuLeaderboard(difficulty, max = 100) {
   const { db, F } = await load();
   const q = F.query(F.collection(db, "sudokuLeaderboard", difficulty, "entries"), F.orderBy("bestSeconds"), F.limit(max));
+  const snap = await F.getDocs(q);
+  return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+}
+
+// ---------- Crowns, Sun & Moon, Path ----------
+
+const LOGIC_BOARDS = ["crowns", "sunmoon", "path"].flatMap((g) => ["easy", "medium", "hard"].map((d) => `${g}-${d}`));
+
+/**
+ * Everything the account has saved for the logic puzzles:
+ * { saves: { [levelId]: save + savedAt }, stats: { done, bestClean } }. savedAt is in ms (server time).
+ */
+export async function pullLogic(uid) {
+  const { db, F } = await load();
+  const [saves, done, ...entries] = await Promise.all([
+    F.getDocs(F.collection(db, "users", uid, "puzzleSaves")),
+    F.getDocs(F.collection(db, "users", uid, "puzzleDone")),
+    ...LOGIC_BOARDS.map((b) => F.getDoc(F.doc(db, "puzzleLeaderboard", b, "entries", uid))),
+  ]);
+  const out = { saves: {}, stats: { done: {}, bestClean: {} } };
+  for (const d of saves.docs) {
+    const { updatedAt, ...save } = d.data();
+    out.saves[d.id] = { ...save, levelId: d.id, savedAt: updatedAt?.toMillis?.() ?? 0 };
+  }
+  for (const d of done.docs) {
+    const { updatedAt, ...rec } = d.data();
+    out.stats.done[d.id] = rec;
+  }
+  entries.forEach((snap, k) => {
+    if (!snap.exists()) return;
+    const e = snap.data();
+    out.stats.bestClean[LOGIC_BOARDS[k]] = { bestSeconds: e.bestSeconds, levelId: e.levelId, name: e.name };
+  });
+  return out;
+}
+
+/** Saves (or, with save = null, deletes) one in-progress level. */
+export async function pushLogicSave(uid, levelId, save) {
+  const { db, F } = await load();
+  const ref = F.doc(db, "users", uid, "puzzleSaves", levelId);
+  if (!save) return F.deleteDoc(ref);
+  const { game, board, seconds, hints, mistakes, hintSteps } = save;
+  await F.setDoc(ref, { game, board, seconds: Math.floor(seconds), hints, mistakes, hintSteps: (hintSteps ?? []).slice(-200), updatedAt: F.serverTimestamp() });
+}
+
+/** Writes solved-level records and best clean times ({ ["game-difficulty"]: { bestSeconds, levelId } }) in batches. */
+export async function pushLogicStats(uid, done, bestClean, name) {
+  const { db, F } = await load();
+  const writes = [];
+  for (const [id, r] of Object.entries(done)) {
+    writes.push([F.doc(db, "users", uid, "puzzleDone", id), {
+      game: r.game, difficulty: r.difficulty, bestSeconds: r.bestSeconds, hints: r.hints, mistakes: r.mistakes,
+      solvedAt: Math.floor(r.solvedAt ?? Date.now()), updatedAt: F.serverTimestamp(),
+    }]);
+  }
+  if (name) {
+    for (const [b, e] of Object.entries(bestClean)) {
+      writes.push([F.doc(db, "puzzleLeaderboard", b, "entries", uid), {
+        name, bestSeconds: e.bestSeconds, hints: 0, levelId: e.levelId, updatedAt: F.serverTimestamp(),
+      }]);
+    }
+  }
+  for (let k = 0; k < writes.length; k += 400) {
+    const batch = F.writeBatch(db);
+    for (const [ref, data] of writes.slice(k, k + 400)) batch.set(ref, data);
+    await batch.commit();
+  }
+}
+
+export async function fetchLogicLeaderboard(board, max = 100) {
+  const { db, F } = await load();
+  const q = F.query(F.collection(db, "puzzleLeaderboard", board, "entries"), F.orderBy("bestSeconds"), F.limit(max));
   const snap = await F.getDocs(q);
   return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
 }

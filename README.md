@@ -1,8 +1,9 @@
 # Rollpaint (web version)
 
-Two puzzle games in one site: **Rollpaint** (slide the ball, paint every tile) and **Sudoku** (200 puzzles, 4 levels).
+Five puzzle games in one site: **Rollpaint** (slide the ball, paint every tile), **Sudoku** (200 puzzles, 4 levels) and
+three logic puzzles with 90 levels each: **Crowns**, **Sun & Moon** and **Path**.
 
-This is the web version of the Rollpaint iPhone app. It has the same Rollpaint levels and the same Sudoku puzzles,
+This is the web version of the Rollpaint iPhone app. It has the same Rollpaint levels, Sudoku puzzles and logic-puzzle levels,
 rules and look, and it runs in any phone or computer browser. It's plain HTML, CSS and JavaScript, so there's nothing
 to build or install. The home screen (`#/`) lets you pick a game.
 
@@ -76,11 +77,84 @@ means, so saved games and records from the old set won't line up.
 the stored solution, that the human-style solver needs exactly the stored techniques and difficulty, and that the
 iPhone copy is identical.
 
+## Crowns, Sun & Moon and Path
+
+Three original logic puzzles. Each has **Easy**, **Medium** and **Hard** tabs with 30 levels, sorted from easiest to
+hardest. Every level has **exactly one solution** and can be solved by logic alone, without guessing.
+
+| Game | Rules | Sizes |
+| --- | --- | --- |
+| **Crowns** | One crown in every row, every column and every coloured region. Crowns never touch, not even diagonally. | Easy 6×6–7×7, Medium 8×8, Hard 9×9–10×10 |
+| **Sun & Moon** | 3 suns and 3 moons in every row and column, never 3 of the same in a row. `=` means two cells match, `×` means they differ. Shaded cells are given. | 6×6 |
+| **Path** | One line from 1 to the last number, through the numbers in order, filling every cell. Only up/down/left/right, never through a wall. | Easy 6×6, Medium 7×7, Hard 8×8 |
+
+**Controls**
+
+- **Crowns:** tap = ✕, tap again = crown, again = clear. Drag across cells to mark ✕s.
+  Keyboard: arrows move, `Space` cycles, `X` marks, `C` places a crown, `Backspace` clears.
+- **Sun & Moon:** tap = sun, again = moon, again = clear. Keyboard: arrows, `Space` cycles, `S`/`1` sun, `M`/`2` moon,
+  `Backspace` clears.
+- **Path:** drag from 1 to draw, drag back over the line to erase, tap a cell on the line to cut it there.
+  Keyboard: arrows draw, `Backspace` steps back.
+- Everywhere: `H` hint, `P` pause, `Ctrl/⌘ + Z` undo, `Esc` back to the levels.
+
+**While you play**
+
+- Broken rules turn red (two crowns that see each other, 4 suns in a line, a broken sign, a number reached out of
+  order). A move that breaks a new rule adds a **mistake**.
+- The **timer** starts on your first move. It pauses when you pause, switch tabs or leave the app, and stops when you win.
+- **Hint:** if something on the board is wrong, it points at the wrong cell first. Otherwise it does the next logical
+  step and explains it in one line (for example *"Row 3 has only one free cell left, so its crown goes in column 4."*).
+- **Undo** takes back one move (a whole drag counts as one). **Restart** clears the board but keeps the timer running.
+- **The win screen** shows your time, hints and mistakes, compared with your best on that level and your average for
+  that difficulty, plus *What made this puzzle special*: 2–3 sentences about the key move and the hardest step,
+  and which step you were stuck on if you used hints. These sentences are written by the generator ahead of time;
+  nothing is generated while you play.
+
+**Saving and leaderboards.** A level in progress is saved as you play (one save per level), and every solved level
+keeps your best time, hints, mistakes and date. The level select shows solved levels with their best time
+(`*` = solved with hints) and levels in progress (`▶`). Signed in, saves and records also go to your account.
+Each game has a leaderboard per difficulty with each player's **fastest clean solve** (0 hints) on any level of that
+difficulty. Only leaderboard names are shown. The iPhone app plays the same levels, saves on the phone and shows the
+same leaderboards read-only.
+
+### Levels
+
+`crowns-levels.json`, `sunmoon-levels.json` and `path-levels.json` hold 90 levels each. A level has an `id` (for
+example `crowns-hard-07`), the puzzle, its `solution`, a `level` rating (1–3), a `score` used for sorting, the
+`techniques` it needs, the solver's `steps` (used by the Hint button) and its `highlights`. The iPhone app bundles
+**the same files**.
+
+They're made offline by `tools/crowns-gen.mjs`, `tools/sunmoon-gen.mjs` and `tools/path-gen.mjs` (shared helpers in
+`tools/puzzle-common.mjs`, solvers in `tools/*-lib.mjs`):
+
+1. Make a random solved board (non-touching crowns with grown regions; a valid sun/moon grid; a random path through
+   every cell), then turn it into a puzzle with lots of clues.
+2. Remove clues (givens and signs, or numbers and walls) one at a time in random order. A removal is kept only if an
+   **exact solver** still finds exactly one solution (it counts solutions and stops at 2) and the **human-style
+   solver** can still finish it without techniques above the target difficulty.
+3. Rate the result by the hardest technique the human-style solver needs and reject it unless that matches the
+   difficulty. The solver always uses the simplest step that works, and its steps become the hints and highlights.
+
+| Difficulty | Crowns | Sun & Moon | Path |
+| --- | --- | --- | --- |
+| Easy | last cell in a row/column/region; a region inside one line | pairs, gaps, signs, full lines | only-two-ways cells, number order |
+| Medium | + blocking cells, pairs of regions/lines | + counting signs, finishing a short line | + dead ends (short look-ahead) |
+| Hard | + groups of 3+ regions/lines, dead-end chains | + checking every way to fill a line, chains | + longer look-ahead |
+
+To make a new set: `npm run crowns:generate` (or `sunmoon:generate`, `path:generate`; `--seed N` gives a different set),
+then copy the file to the app: `cp crowns-levels.json ../Rollpaint/Rollpaint/Resources/`. New levels change what each
+id means, so saves and records from the old set won't line up.
+
+`node test/logic-levels.test.mjs` re-checks every level: exactly one solution that matches the stored one and follows
+the rules, the rating and steps match the solver, the highlights exist, and the iPhone copies are identical.
+`node test/logic-engine.test.mjs` tests the game rules, hints, undo/restart, saving and the win summary.
+
 ## Accounts and leaderboard (Firebase)
 
 Sign-in uses Firebase Authentication (email + password). Saved progress and the leaderboards live in Cloud Firestore,
-in the `rollpaint` Firebase project. Firebase Analytics isn't used. **The iPhone app has no accounts.** Its Sudoku saves
-stay on the phone. It only *reads* the public Sudoku leaderboard (one HTTPS request to Firestore, no sign-in and no
+in the `rollpaint` Firebase project. Firebase Analytics isn't used. **The iPhone app has no accounts.** Its saves
+stay on the phone. It only *reads* the public Sudoku and logic-puzzle leaderboards (one HTTPS request to Firestore, no sign-in and no
 Firebase SDK) so it can show the same boards.
 
 - `users/{uid}`: a player's saved progress. Only that player can read or change it.
@@ -93,6 +167,10 @@ Firebase SDK) so it can show the same boards.
   it.** Only the owner can write it. The rules require a time over 0, 0 hints and 0–2 mistakes, and a new time can
   only be the same or faster. Saves and records are checked too: times are positive whole numbers, mistakes are 0–3,
   hints are 0 or more, and the puzzle id matches the difficulty.
+- `users/{uid}/puzzleSaves/{levelId}` and `users/{uid}/puzzleDone/{levelId}`: Crowns / Sun & Moon / Path games in
+  progress and solved-level records. Private. The rules check the level id, the board format and the number ranges.
+- `puzzleLeaderboard/{game}-{difficulty}/entries/{uid}`: name, fastest clean time and level. **Anyone can read it.**
+  Only the owner can write it; it needs 0 hints and a level of that game and difficulty, and the time can only go down.
 
 The access rules are in `firestore.rules`. **After you change that file, publish it:** Firebase console →
 **Firestore Database** → **Rules** → paste the whole file → **Publish**. Pushing to GitHub does *not* update the rules.
@@ -107,7 +185,7 @@ remove an entry in the Firebase console → Firestore Database → `leaderboard`
 **Forgotten password:** the sign-in panel has "Forgot password?", which emails a reset link. Those emails come
 from Firebase and sometimes land in spam.
 
-**Deleting an account:** players can do it themselves (account panel → Delete account). That removes their account, saved progress (Rollpaint and Sudoku) and leaderboard entries. You can also delete users in the Firebase console → Authentication → Users,
+**Deleting an account:** players can do it themselves (account panel → Delete account). That removes their account, saved progress (all games) and leaderboard entries. You can also delete users in the Firebase console → Authentication → Users,
 and their data under Firestore Database.
 
 ## 1. Run it on your Mac (and open it on your phone)
@@ -204,7 +282,7 @@ Search engines may keep showing an old copy for a while after you take the site 
 ## Files
 
 ```
-index.html               page and screens (home, Rollpaint, Sudoku, account panel)
+index.html               page and screens (home, Rollpaint, Sudoku, logic puzzles, account panel)
 styles.css               look (same colors as the iOS app; Sudoku also has a dark mode)
 js/engine.js             game rules, ported line by line from the iOS RollpaintKit/Engine.swift
 js/board.js              canvas drawing and animations (walls, paint, ball, win confetti)
@@ -214,6 +292,10 @@ js/cloud.js              Firebase sign-in and Firestore reads/writes (loaded fro
 js/sudoku/engine.js      Sudoku rules and records (same logic as the iOS RollpaintKit/Sudoku.swift)
 js/sudoku/ui.js          Sudoku menu, game, leaderboard, timer, keyboard, saving and sync
 sudoku-puzzles.json      the 200 Sudoku puzzles (the iOS app bundles the same file)
+js/logic/games.js        Crowns, Sun & Moon and Path rules, hints, records and win summary
+js/logic/ui.js           their level select, board, input, timer, saving, sync and leaderboards
+crowns-levels.json, sunmoon-levels.json, path-levels.json   90 levels each (the iOS app bundles the same files)
+tools/*-gen.mjs, *-lib.mjs  offline generators and solvers for the logic puzzles (puzzle-common.mjs is shared)
 tools/sudoku-gen.mjs     offline Sudoku generator (writes sudoku-puzzles.json)
 tools/sudoku-lib.mjs     solution counter + human-style solver/rater used by the generator and tests
 firestore.rules          who may read/write what in Firestore (paste into the Firebase console)
@@ -225,5 +307,7 @@ test/replay-solutions.mjs  replays every stored solution through the engine
 test/progress.test.mjs     progress merge and leaderboard ranking
 test/sudoku-puzzles.test.mjs  every Sudoku puzzle: one solution, stored solution, rating
 test/sudoku-engine.test.mjs   Sudoku game rules
+test/logic-levels.test.mjs    every logic level: one solution, rules, rating, steps, highlights
+test/logic-engine.test.mjs    logic game rules, hints, undo/restart, saving, summary
 test/firestore-rules.test.mjs  security-rule checks in the local emulator (npm run test:rules)
 ```

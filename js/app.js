@@ -4,6 +4,7 @@ import { BoardView, paintFor } from "./board.js";
 import { mergeProgress, sameProgress, leaderboardStats, rankEntries, cleanName } from "./progress.js";
 import * as cloud from "./cloud.js";
 import { initSudoku, routeSudoku, syncSudoku, solvedSummary } from "./sudoku/ui.js";
+import { initLogic, routeLogic, syncLogic, solvedSummary as logicSummary } from "./logic/ui.js";
 
 const PROGRESS_KEY = "rollpaint.progress.v2";
 const $ = (id) => document.getElementById(id);
@@ -26,10 +27,12 @@ let levels = [];
 let progress = loadProgress();
 let game = null; // active Game
 
-const SCREENS = ["home-screen", "select-screen", "game-screen", "leaderboard-screen", "sd-menu-screen", "sd-game-screen", "sd-leaderboard-screen"];
+const SCREENS = ["home-screen", "select-screen", "game-screen", "leaderboard-screen", "sd-menu-screen", "sd-game-screen", "sd-leaderboard-screen",
+  "lp-menu-screen", "lp-game-screen", "lp-leaderboard-screen"];
 function showScreen(id) {
   for (const s of SCREENS) $(s).hidden = s !== id;
-  document.documentElement.classList.toggle("sd-mode", id.startsWith("sd-")); // Sudoku follows the system dark mode
+  // Sudoku, Crowns, Sun & Moon and Path follow the system dark mode; Rollpaint stays light.
+  document.documentElement.classList.toggle("sd-mode", id.startsWith("sd-") || id.startsWith("lp-"));
 }
 
 // ---------- small views ----------
@@ -55,6 +58,7 @@ function showHome() {
   const total = Object.values(progress.records).reduce((n, r) => n + r.stars, 0);
   $("home-rp-detail").textContent = `${total}/${levels.length * 3} ★`;
   $("home-sd-detail").textContent = solvedSummary();
+  for (const g of ["crowns", "sunmoon", "path"]) $(`home-${g}-detail`).textContent = logicSummary(g);
 }
 
 // ---------- level select ----------
@@ -231,9 +235,12 @@ function showGame(level) {
 // ---------- routing ----------
 
 // #/ games · #/rollpaint levels · #/level/N · #/leaderboard · #/sudoku… (js/sudoku/ui.js)
+// #/crowns… #/sunmoon… #/path… (js/logic/ui.js)
 async function route() {
   const hash = location.hash;
-  if (await routeSudoku(hash)) { game?.destroy(); game = null; window.scrollTo(0, 0); return; }
+  const sudoku = await routeSudoku(hash);
+  const logic = await routeLogic(hash);    // also runs for other routes, so a level in progress is saved on the way out
+  if (sudoku || logic) { game?.destroy(); game = null; window.scrollTo(0, 0); return; }
   if (hash === "#/leaderboard") { showLeaderboard(); window.scrollTo(0, 0); return; }
   const m = hash.match(/^#\/level\/(\d+)$/);
   const id = m ? Number(m[1]) : 0;
@@ -411,6 +418,7 @@ function setupAccount() {
           await cloud.signUp(email, password, name);
           syncUp(); // the name is set just after the account is created, so save the leaderboard entry again
           syncSudoku();
+          syncLogic();
         } else {
           await cloud.signIn(email, password);
         }
@@ -450,6 +458,7 @@ function setupAccount() {
         updateAccountUI();
         syncUp();
         syncSudoku(); // puts the new name on the Sudoku leaderboard entries too
+        syncLogic();
         $("account-ok").textContent = "Name saved.";
       } catch (e) { $("account-error").textContent = cloud.errorText(e); }
     });
@@ -478,9 +487,9 @@ function setupAccount() {
     const changed = (u?.uid ?? null) !== (user?.uid ?? null);
     user = u;
     updateAccountUI();
-    if (u && changed) { syncDown(u); syncSudoku(); }
+    if (u && changed) { syncDown(u); syncSudoku(); syncLogic(); }
     if (!$("leaderboard-screen").hidden) showLeaderboard();
-    if (!$("sd-leaderboard-screen").hidden || !$("sd-menu-screen").hidden) route();
+    if (!$("sd-leaderboard-screen").hidden || !$("sd-menu-screen").hidden || !$("lp-leaderboard-screen").hidden || !$("lp-menu-screen").hidden) route();
   }).catch(() => { setAccountLabels("Offline"); });
 }
 
@@ -543,6 +552,7 @@ async function main() {
     return;
   }
   initSudoku({ cloud, showScreen, openAccount, getUser: () => user, nameOf: (u) => cleanName(u?.displayName) });
+  initLogic({ cloud, showScreen, openAccount, getUser: () => user, nameOf: (u) => cleanName(u?.displayName) });
   window.addEventListener("hashchange", route);
   route();
   setupAccount();

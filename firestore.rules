@@ -8,6 +8,9 @@ rules_version = '2';
 //   users/{uid}/sudokuSaves/{difficulty}          Sudoku game in progress: only that player
 //   users/{uid}/sudokuDone/{puzzleId}             best run per solved Sudoku puzzle: only that player
 //   sudokuLeaderboard/{difficulty}/entries/{uid}  fastest clean Sudoku solve: anyone can read, only the owner writes
+//   users/{uid}/puzzleSaves/{levelId}             Crowns / Sun & Moon / Path level in progress: only that player
+//   users/{uid}/puzzleDone/{levelId}              best run per solved level: only that player
+//   puzzleLeaderboard/{game-difficulty}/entries/{uid}  fastest clean (0 hints) solve: anyone can read, only the owner writes
 // Everything else is denied.
 
 service cloud.firestore {
@@ -87,6 +90,73 @@ service cloud.firestore {
       allow delete: if isOwner(uid);
       allow create: if isOwner(uid) && isSudokuEntry(difficulty);
       allow update: if isOwner(uid) && isSudokuEntry(difficulty)
+        && request.resource.data.bestSeconds <= resource.data.bestSeconds;
+    }
+
+    // ---------- Crowns, Sun & Moon, Path ----------
+    // Level ids look like "crowns-easy-07": game, difficulty, 01–30.
+
+    function isGame(g) {
+      return g in ['crowns', 'sunmoon', 'path'];
+    }
+    function isLevelId(id) {
+      return id is string && id.matches('(crowns|sunmoon|path)-(easy|medium|hard)-(0[1-9]|[12][0-9]|30)');
+    }
+    function isBoardId(b) {
+      return b is string && b.matches('(crowns|sunmoon|path)-(easy|medium|hard)');
+    }
+
+    match /users/{uid}/puzzleSaves/{levelId} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isLevelId(levelId)
+        && request.resource.data.keys().hasOnly(['game', 'board', 'seconds', 'hints', 'mistakes', 'hintSteps', 'updatedAt'])
+        && isGame(request.resource.data.game)
+        && levelId.split('-')[0] == request.resource.data.game
+        && request.resource.data.board is string
+        && request.resource.data.board.size() <= 400
+        && request.resource.data.board.matches('[0-9.]*')
+        && isCount(request.resource.data.seconds, 0, 10000000)
+        && isCount(request.resource.data.hints, 0, 10000)
+        && isCount(request.resource.data.mistakes, 0, 100000)
+        && request.resource.data.hintSteps is list
+        && request.resource.data.hintSteps.size() <= 200
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /users/{uid}/puzzleDone/{levelId} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isLevelId(levelId)
+        && request.resource.data.keys().hasOnly(['game', 'difficulty', 'bestSeconds', 'hints', 'mistakes', 'solvedAt', 'updatedAt'])
+        && levelId.split('-')[0] == request.resource.data.game
+        && levelId.split('-')[1] == request.resource.data.difficulty
+        && isCount(request.resource.data.bestSeconds, 1, 10000000)
+        && isCount(request.resource.data.hints, 0, 10000)
+        && isCount(request.resource.data.mistakes, 0, 100000)
+        && request.resource.data.solvedAt is int
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Only clean solves (no hints). A player can only lower (or keep) their time.
+    function isPuzzleEntry(board) {
+      return isBoardId(board)
+        && request.resource.data.keys().hasOnly(['name', 'bestSeconds', 'hints', 'levelId', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 20
+        && isCount(request.resource.data.bestSeconds, 1, 10000000)
+        && request.resource.data.hints == 0
+        && isLevelId(request.resource.data.levelId)
+        && request.resource.data.levelId.matches(board + '-[0-9]{2}')
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /puzzleLeaderboard/{board}/entries/{uid} {
+      allow read: if true;
+      allow delete: if isOwner(uid);
+      allow create: if isOwner(uid) && isPuzzleEntry(board);
+      allow update: if isOwner(uid) && isPuzzleEntry(board)
         && request.resource.data.bestSeconds <= resource.data.bestSeconds;
     }
 
