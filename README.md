@@ -1,7 +1,7 @@
 # Rollpaint (web version)
 
-Five puzzle games in one site: **Rollpaint** (slide the ball, paint every tile), **Sudoku** (200 puzzles, 4 levels) and
-three logic puzzles with 90 levels each: **Crowns**, **Sun & Moon** and **Path**.
+Six puzzle games in one site: **Rollpaint** (slide the ball, paint every tile), **Sudoku** (200 puzzles, 4 levels) and
+four logic puzzles with 90 levels each: **Crowns**, **Sun & Moon**, **Path** and **Nonogram**.
 
 This is the web version of the Rollpaint iPhone app. It has the same Rollpaint levels, Sudoku puzzles and logic-puzzle levels,
 rules and look, and it runs in any phone or computer browser. It's plain HTML, CSS and JavaScript, so there's nothing
@@ -77,9 +77,9 @@ means, so saved games and records from the old set won't line up.
 the stored solution, that the human-style solver needs exactly the stored techniques and difficulty, and that the
 iPhone copy is identical.
 
-## Crowns, Sun & Moon and Path
+## Crowns, Sun & Moon, Path and Nonogram
 
-Three original logic puzzles. Each has **Easy**, **Medium** and **Hard** tabs with 30 levels, sorted from easiest to
+Four logic puzzles. Each has **Easy**, **Medium** and **Hard** tabs with 30 levels, sorted from easiest to
 hardest. Every level has **exactly one solution** and can be solved by logic alone, without guessing.
 
 | Game | Rules | Sizes |
@@ -87,6 +87,7 @@ hardest. Every level has **exactly one solution** and can be solved by logic alo
 | **Crowns** | One crown in every row, every column and every coloured region. Crowns never touch, not even diagonally. | Easy 6×6–7×7, Medium 8×8, Hard 9×9–10×10 |
 | **Sun & Moon** | 3 suns and 3 moons in every row and column, never 3 of the same in a row. `=` means two cells match, `×` means they differ. Shaded cells are given. | 6×6 |
 | **Path** | One line from 1 to the last number, through the numbers in order, filling every cell. Only up/down/left/right, never through a wall. | Easy 6×6, Medium 7×7, Hard 8×8 |
+| **Nonogram** | The numbers by each row and column are the lengths of its filled blocks, in order. Fill them in to reveal a hand-drawn picture. | Easy 5×5, Medium 8×8, Hard 10×10 |
 
 **Controls**
 
@@ -96,12 +97,16 @@ hardest. Every level has **exactly one solution** and can be solved by logic alo
   `Backspace` clears.
 - **Path:** drag from 1 to draw, drag back over the line to erase, tap a cell on the line to cut it there.
   Keyboard: arrows draw, `Backspace` steps back.
+- **Nonogram:** tap fills a square (tap again to clear). The **Tool** button switches to ✕ for squares you know are
+  empty. Drag along a row or column to paint a whole run in one go (one undo step). Keyboard: arrows move, `Space`
+  uses the current tool, `F` fill, `X` mark, `M` switches tool, `Backspace` clears.
 - Everywhere: `H` hint, `P` pause, `Ctrl/⌘ + Z` undo, `Esc` back to the levels.
 
 **While you play**
 
 - Broken rules turn red (two crowns that see each other, 4 suns in a line, a broken sign, a number reached out of
-  order). A move that breaks a new rule adds a **mistake**.
+  order, a Nonogram row or column whose clue can't fit any more). A move that breaks a new rule adds a **mistake**.
+  Nonogram clues fade once their line matches them.
 - The **timer** starts on your first move. It pauses when you pause, switch tabs or leave the app, and stops when you win.
 - **Hint:** if something on the board is wrong, it points at the wrong cell first. Otherwise it does the next logical
   step and explains it in one line (for example *"Row 3 has only one free cell left, so its crown goes in column 4."*).
@@ -120,7 +125,7 @@ same leaderboards read-only.
 
 ### Levels
 
-`crowns-levels.json`, `sunmoon-levels.json` and `path-levels.json` hold 90 levels each. A level has an `id` (for
+`crowns-levels.json`, `sunmoon-levels.json`, `path-levels.json` and `nonogram-levels.json` hold 90 levels each. A level has an `id` (for
 example `crowns-hard-07`), the puzzle, its `solution`, a `level` rating (1–3), a `score` used for sorting, the
 `techniques` it needs, the solver's `steps` (used by the Hint button) and its `highlights`. The iPhone app bundles
 **the same files**.
@@ -142,7 +147,13 @@ They're made offline by `tools/crowns-gen.mjs`, `tools/sunmoon-gen.mjs` and `too
 | Medium | + blocking cells, pairs of regions/lines | + counting signs, finishing a short line | + dead ends (short look-ahead) |
 | Hard | + groups of 3+ regions/lines, dead-end chains | + checking every way to fill a line, chains | + longer look-ahead |
 
-To make a new set: `npm run crowns:generate` (or `sunmoon:generate`, `path:generate`; `--seed N` gives a different set),
+**Nonogram levels** come from hand-drawn pictures in `tools/nonogram-pictures.mjs` (a few more than 30 per size).
+`tools/nonogram-gen.mjs` keeps the ones with exactly one solution that the human-style solver finishes without guessing.
+That solver goes one line at a time: empty lines, exact fits, finished lines and overlaps first, then full line logic,
+and a one-square "what if" only when no line helps. The size sets the difficulty. Easy keeps the 30 gentlest pictures,
+and Medium and Hard keep the 30 most demanding. To add or change a picture, edit that file and run `npm run nonogram:generate`.
+
+To make a new set: `npm run crowns:generate` (or `sunmoon:generate`, `path:generate`, `nonogram:generate`; `--seed N` gives a different set),
 then copy the file to the app: `cp crowns-levels.json ../Rollpaint/Rollpaint/Resources/`. New levels change what each
 id means, so saves and records from the old set won't line up.
 
@@ -167,7 +178,7 @@ Firebase SDK) so it can show the same boards.
   it.** Only the owner can write it. The rules require a time over 0, 0 hints and 0–2 mistakes, and a new time can
   only be the same or faster. Saves and records are checked too: times are positive whole numbers, mistakes are 0–3,
   hints are 0 or more, and the puzzle id matches the difficulty.
-- `users/{uid}/puzzleSaves/{levelId}` and `users/{uid}/puzzleDone/{levelId}`: Crowns / Sun & Moon / Path games in
+- `users/{uid}/puzzleSaves/{levelId}` and `users/{uid}/puzzleDone/{levelId}`: Crowns / Sun & Moon / Path / Nonogram games in
   progress and solved-level records. Private. The rules check the level id, the board format and the number ranges.
 - `puzzleLeaderboard/{game}-{difficulty}/entries/{uid}`: name, fastest clean time and level. **Anyone can read it.**
   Only the owner can write it; it needs 0 hints and a level of that game and difficulty, and the time can only go down.
@@ -292,9 +303,10 @@ js/cloud.js              Firebase sign-in and Firestore reads/writes (loaded fro
 js/sudoku/engine.js      Sudoku rules and records (same logic as the iOS RollpaintKit/Sudoku.swift)
 js/sudoku/ui.js          Sudoku menu, game, leaderboard, timer, keyboard, saving and sync
 sudoku-puzzles.json      the 200 Sudoku puzzles (the iOS app bundles the same file)
-js/logic/games.js        Crowns, Sun & Moon and Path rules, hints, records and win summary
+js/logic/games.js        Crowns, Sun & Moon, Path and Nonogram rules, hints, records and win summary
 js/logic/ui.js           their level select, board, input, timer, saving, sync and leaderboards
-crowns-levels.json, sunmoon-levels.json, path-levels.json   90 levels each (the iOS app bundles the same files)
+crowns-levels.json, sunmoon-levels.json, path-levels.json, nonogram-levels.json   90 levels each (the iOS app bundles the same files)
+tools/nonogram-pictures.mjs  the hand-drawn Nonogram pictures
 tools/*-gen.mjs, *-lib.mjs  offline generators and solvers for the logic puzzles (puzzle-common.mjs is shared)
 tools/sudoku-gen.mjs     offline Sudoku generator (writes sudoku-puzzles.json)
 tools/sudoku-lib.mjs     solution counter + human-style solver/rater used by the generator and tests

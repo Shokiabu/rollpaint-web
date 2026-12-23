@@ -58,7 +58,7 @@ function showHome() {
   const total = Object.values(progress.records).reduce((n, r) => n + r.stars, 0);
   $("home-rp-detail").textContent = `${total}/${levels.length * 3} ★`;
   $("home-sd-detail").textContent = solvedSummary();
-  for (const g of ["crowns", "sunmoon", "path"]) $(`home-${g}-detail`).textContent = logicSummary(g);
+  for (const g of ["crowns", "sunmoon", "path", "nonogram"]) $(`home-${g}-detail`).textContent = logicSummary(g);
 }
 
 // ---------- level select ----------
@@ -235,7 +235,7 @@ function showGame(level) {
 // ---------- routing ----------
 
 // #/ games · #/rollpaint levels · #/level/N · #/leaderboard · #/sudoku… (js/sudoku/ui.js)
-// #/crowns… #/sunmoon… #/path… (js/logic/ui.js)
+// #/crowns… #/sunmoon… #/path… #/nonogram… (js/logic/ui.js)
 async function route() {
   const hash = location.hash;
   const sudoku = await routeSudoku(hash);

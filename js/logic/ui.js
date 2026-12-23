@@ -1,6 +1,6 @@
-// Crowns, Sun & Moon and Path screens: level select, game, summary card, leaderboard.
+// Crowns, Sun & Moon, Path and Nonogram screens: level select, game, summary card, leaderboard.
 // Saving to localStorage and (when signed in) Firestore, the same way as Sudoku (js/sudoku/ui.js).
-// Routes: #/<game>   #/<game>/play/<levelId>   #/<game>/leaderboard     (<game> = crowns | sunmoon | path)
+// Routes: #/<game>   #/<game>/play/<levelId>   #/<game>/leaderboard     (<game> = crowns | sunmoon | path | nonogram)
 import {
   GAME_NAMES, LEVEL_DIFFICULTIES, LEVEL_DIFFICULTY_NAMES, LEVELS_PER_DIFFICULTY, REGION_COLORS,
   makeGame, formatTime, emptyStats, recordWin, mergeStats, solvedCount, averageTime, rankEntries, summaryLines,
@@ -45,6 +45,16 @@ const INFO = {
     keys: "Arrows draw · Backspace steps back",
     start: "Start at 1 and drag through every cell.",
   },
+  nonogram: {
+    tagline: "Fill the squares the numbers ask for. A picture appears.",
+    rules: [
+      "The numbers by each row and column are the lengths of its filled blocks, in order, with at least one empty square between blocks.",
+      "Fill every square that belongs to a block. When the grid matches every clue, the hidden picture is done.",
+      "Tap a square to fill it. Switch to ✕ to mark squares you know are empty. Drag to paint a whole run at once.",
+    ],
+    keys: "Arrows move · Space uses the current tool · F fill · X mark · M switches tool · Backspace clears",
+    start: "Tap to fill a square, or drag along a row or column.",
+  },
 };
 
 let ctx;                       // { cloud, showScreen, openAccount, getUser, nameOf }
@@ -62,6 +72,7 @@ let lbDifficulty = {};
 let cloudChain = Promise.resolve();
 let cloudTimer = 0;
 let lastLocalSave = 0;
+let paintMode = 1;              // Nonogram tool: 1 fill, 2 X
 let revealTimer = 0;            // Sun & Moon: shows broken rules a moment after the last move
 const REVEAL_DELAY = 1000;
 let shown = null;              // what's on the board now, to animate only changed cells
@@ -222,6 +233,7 @@ function buildBoard() {
   board.className = `lp-board lp-${g.level.game}`;
   board.style.setProperty("--n", n);
   board.replaceChildren();
+  buildClues();
   for (let i = 0; i < n * n; i++) {
     const c = document.createElement("div");
     c.className = "lp-cell";
@@ -255,6 +267,11 @@ function buildBoard() {
       el("path", { d: t === "=" ? "M-0.09 -0.045H0.09M-0.09 0.045H0.09" : "M-0.07 -0.07L0.07 0.07M0.07 -0.07L-0.07 0.07" }, s);
     });
   }
+  if (g.level.game === "nonogram" && n % 5 === 0 && n > 5) {
+    let five = "";
+    for (let k = 5; k < n; k += 5) five += `M${k} 0V${n}M0 ${k}H${n}`;
+    el("path", { d: five, class: "lp-five" }, svg);
+  }
   if (g.level.game === "path") {
     el("path", { class: "lp-trail", d: "" }, svg);
     let walls = "";
@@ -275,11 +292,49 @@ function buildBoard() {
   shown = null;
 }
 
+/** Nonogram: the clue numbers above the columns and left of the rows (outside the board, in the same wrap). */
+function buildClues() {
+  const wrap = $("lp-board-wrap");
+  wrap.querySelectorAll(".lp-clues").forEach((e) => e.remove());
+  const g = game;
+  wrap.classList.toggle("nono", g.level.game === "nonogram");
+  if (g.level.game !== "nonogram") return;
+  const { rows, cols } = g.level;
+  const longest = (cs) => Math.max(1, ...cs.map((c) => c.length || 1));
+  // room for the clues, in board squares: about 0.62 of a square per number
+  wrap.style.setProperty("--k", (longest(rows) * 0.62 + 0.3).toFixed(2));
+  wrap.style.setProperty("--m", (longest(cols) * 0.62 + 0.3).toFixed(2));
+  wrap.style.setProperty("--n", g.n);
+  const strip = (cls, clues, label) => {
+    const box = document.createElement("div");
+    box.className = `lp-clues ${cls}`;
+    box.setAttribute("aria-hidden", "true");
+    clues.forEach((clue) => {
+      const line = document.createElement("div");
+      line.className = "lp-clue";
+      for (const x of clue.length ? clue : [0]) {
+        const b = document.createElement("b");
+        b.textContent = x;
+        line.append(b);
+      }
+      box.append(line);
+    });
+    box.dataset.label = label;
+    wrap.append(box);
+  };
+  strip("lp-clues-top", cols, "columns");
+  strip("lp-clues-left", rows, "rows");
+}
+
 function cellLabel(i) {
   const g = game;
   const where = cellName(g.n, i).replace(/^r/, "R");
   if (g.level.game === "crowns") return `${where}, ${REGION_COLORS[g.region[i]][0]} region, ${["empty", "marked no crown", "crown"][g.cells[i]]}`;
   if (g.level.game === "sunmoon") return `${where}, ${["empty", "sun", "moon"][g.cells[i]]}${g.isGiven(i) ? ", given" : ""}`;
+  if (g.level.game === "nonogram") {
+    const r = Math.floor(i / g.n), c = i % g.n, t = (cl) => (cl.length ? cl.join(" ") : "0");
+    return `${where}, ${["empty", "filled", "marked empty"][g.cells[i]]}, row clue ${t(g.level.rows[r])}, column clue ${t(g.level.cols[c])}`;
+  }
   const k = g.path.indexOf(i);
   return `${where}${g.label[i] ? `, number ${g.label[i]}` : ""}${k >= 0 ? `, path step ${k + 1}` : ""}`;
 }
@@ -304,11 +359,12 @@ function render() {
       const v = now[i];
       if (!shown || shown[i] !== v) {
         const span = c.firstChild;
-        span.innerHTML = kind === "crowns" ? ["", X_SVG, CROWN_SVG][v] : ["", SUN_SVG, MOON_SVG][v];
-        span.className = "lp-v" + (kind === "crowns" ? ["", " x", " crown"][v] : ["", " sun", " moon"][v]);
+        span.innerHTML = kind === "crowns" ? ["", X_SVG, CROWN_SVG][v] : kind === "nonogram" ? ["", "", X_SVG][v] : ["", SUN_SVG, MOON_SVG][v];
+        span.className = "lp-v" + (kind === "crowns" ? ["", " x", " crown"][v] : kind === "nonogram" ? ["", " fill", " x"][v] : ["", " sun", " moon"][v]);
         if (shown && v) { span.classList.remove("pop"); void span.offsetWidth; span.classList.add("pop"); }
       }
       if (kind === "sunmoon") c.classList.toggle("given", g.isGiven(i));
+      if (kind === "nonogram") c.classList.toggle("filled", v === 1);
     }
     c.setAttribute("aria-label", cellLabel(i));
   }
@@ -316,6 +372,13 @@ function render() {
   if (kind === "sunmoon") {
     const broken = g.shownBrokenSigns();
     [...$("lp-board").querySelectorAll(".lp-sign")].forEach((s, k) => s.classList.toggle("bad", broken[k]));
+  }
+  if (kind === "nonogram") {
+    const st = g.lineStatus(), n2 = g.n;
+    const wrap = $("lp-board-wrap");
+    [...wrap.querySelectorAll(".lp-clues-left .lp-clue")].forEach((e, r) => { e.classList.toggle("done", st[r] === "done"); e.classList.toggle("bad", st[r] === "bad"); e.classList.toggle("cur", cursor >= 0 && Math.floor(cursor / n2) === r); });
+    [...wrap.querySelectorAll(".lp-clues-top .lp-clue")].forEach((e, c) => { e.classList.toggle("done", st[n2 + c] === "done"); e.classList.toggle("bad", st[n2 + c] === "bad"); e.classList.toggle("cur", cursor >= 0 && cursor % n2 === c); });
+    wrap.classList.toggle("hide", paused);
   }
   if (kind === "path") {
     const svg = $("lp-board").querySelector(".lp-overlay");
@@ -336,6 +399,15 @@ function render() {
   $("lp-mistakes").classList.toggle("bad", g.mistakes > 0);
   $("lp-hint-count").textContent = g.hints ? `· ${g.hints}` : "";
   $("lp-undo").disabled = !g.canUndo;
+  const modeBtn = $("lp-mode");
+  modeBtn.hidden = kind !== "nonogram";
+  $("lp-tools").classList.toggle("four", kind === "nonogram");
+  if (kind === "nonogram") {
+    modeBtn.disabled = g.isWon;
+    modeBtn.setAttribute("aria-pressed", String(paintMode === 2));
+    modeBtn.classList.toggle("x-mode", paintMode === 2);
+    $("lp-mode-state").textContent = paintMode === 1 ? "Fill" : "✕";
+  }
   for (const id of ["lp-hint", "lp-restart", "lp-pause"]) $(id).disabled = g.isWon;
   $("lp-paused").hidden = !paused;
   $("lp-board").classList.toggle("hide", paused);
@@ -355,6 +427,7 @@ function statusText() {
     return `${g.path.length}/${g.n * g.n} cells · numbers ${g.reached}/${g.level.dots.length}`;
   }
   if (kind === "crowns") return `${g.crowns().length}/${g.n} crowns`;
+  if (kind === "nonogram") return `${g.filled}/${g.total} squares filled · tool: ${paintMode === 1 ? "fill" : "✕"}`;
   return `${g.filled}/36 cells`;
 }
 
@@ -407,6 +480,12 @@ function setupBoardInput() {
       if (!game.press(i) && !game.path.length) { messageText = "Start the line at 1."; }
       render();
     }
+    if (game.level.game === "nonogram") {
+      clearHint();
+      game.beginPaint(i, paintMode);
+      haptic();
+      render();
+    }
   });
   board.addEventListener("pointermove", (e) => {
     if (!gesture || e.pointerId !== gesture.id || !game) return;
@@ -416,6 +495,8 @@ function setupBoardInput() {
     const kind = game.level.game;
     if (kind === "path") {
       if (game.drag(i)) { haptic(); render(); }
+    } else if (kind === "nonogram") {
+      if (game.paintTo(i)) { haptic(); render(); }
     } else if (kind === "crowns") {
       if (!gesture.dragging) {
         gesture.dragging = true;
@@ -434,6 +515,8 @@ function setupBoardInput() {
     const kind = game.level.game;
     if (kind === "path") {
       if (game.endGesture()) afterMove({ feedback: false }); else render();
+    } else if (kind === "nonogram") {
+      if (game.endPaint()) afterMove({ feedback: false }); else render();
     } else if (kind === "crowns") {
       if (gs.dragging) { game.endDrag(); afterMove(); }
       else if (game.tap(gs.start) !== null) { clearHint(); afterMove(); }
@@ -454,6 +537,14 @@ function doHint() {
   afterMove();
 }
 
+/** Nonogram: switch between filling squares and marking them ✕. */
+function toggleMode() {
+  if (!game || game.level.game !== "nonogram" || game.isWon) return;
+  paintMode = paintMode === 1 ? 2 : 1;
+  haptic();
+  render();
+}
+
 function doUndo() { if (game?.undo()) { clearHint(); syncReveal(); afterMove({ feedback: false }); } }
 function doRestart() { if (game?.restart()) { clearHint(); syncReveal(); messageText = "Board cleared. The clock keeps running (Undo brings it back)."; afterMove(); } }
 /** Undo / Restart in Sun & Moon: no waiting and no mistake for what they bring back. */
@@ -466,6 +557,7 @@ function startLevel(level) {
   game = makeGame(level, save);
   current = level.game;
   paused = false;
+  paintMode = 1;
   cursor = -1;
   clearHint();
   if (save) messageText = `Welcome back: ${formatTime(save.seconds)} on the clock.`;
@@ -523,7 +615,8 @@ function win() {
   const next = nextLevelOf(level);
   $("lp-win-next").textContent = next ? "Next level" : "Levels";
   $("lp-win-next").onclick = () => { location.hash = next ? `#/${level.game}/play/${next.id}` : `#/${level.game}`; };
-  const delay = 500 + 35 * 2 * g.n;
+  // Nonogram: leave the finished picture on screen a little longer before the card covers it.
+  const delay = 500 + 35 * 2 * g.n + (level.game === "nonogram" ? 1300 : 0);
   setTimeout(() => { if (game === g) $("lp-win").hidden = false; }, delay);
 }
 
@@ -583,8 +676,18 @@ function onKey(e) {
     render();
     return;
   }
+  if (kind === "nonogram" && (k === "m" || k === "M")) { toggleMode(); return; }
   if (cursor < 0) return;
   let changed = false;
+  if (kind === "nonogram") {
+    const v = game.cells[cursor];
+    if (k === " " || k === "Enter") { e.preventDefault(); changed = game.set(cursor, v === paintMode ? 0 : paintMode); }
+    else if (k === "f" || k === "F" || k === "1") changed = game.set(cursor, v === 1 ? 0 : 1);
+    else if (k === "x" || k === "X" || k === "2") changed = game.set(cursor, v === 2 ? 0 : 2);
+    else if (k === "Backspace" || k === "Delete") { e.preventDefault(); changed = game.set(cursor, 0); }
+    if (changed) { clearHint(); afterMove(); }
+    return;
+  }
   if (k === " " || k === "Enter") { e.preventDefault(); changed = game.tap(cursor) !== null; }
   else if (k === "Backspace" || k === "Delete") { e.preventDefault(); changed = kind === "crowns" ? game.set(cursor, 0) : game.setValue(cursor, 0); }
   else if (kind === "crowns" && (k === "x" || k === "X")) changed = game.set(cursor, game.cells[cursor] === 1 ? 0 : 1);
@@ -648,9 +751,9 @@ async function renderLeaderboard() {
 
 // ---------- routing ----------
 
-/** Shows the screen for this hash. Returns false if it isn't a Crowns / Sun & Moon / Path route. */
+/** Shows the screen for this hash. Returns false if it isn't a Crowns / Sun & Moon / Path / Nonogram route. */
 export async function routeLogic(hash) {
-  const m = hash.match(/^#\/(crowns|sunmoon|path)(?:\/(play|leaderboard)(?:\/([a-z]+-[a-z]+-\d\d))?)?$/);
+  const m = hash.match(/^#\/(crowns|sunmoon|path|nonogram)(?:\/(play|leaderboard)(?:\/([a-z]+-[a-z]+-\d\d))?)?$/);
   if (!m) { leaveGame(); document.documentElement.removeAttribute("data-lp"); return false; }
   const [, g, page, id] = m;
   current = g;
@@ -692,6 +795,8 @@ function leaveGame() {
   game = null;
   paused = false;
   gesture = null;
+  $("lp-board-wrap").querySelectorAll(".lp-clues").forEach((e) => e.remove());
+  $("lp-board-wrap").classList.remove("nono", "hide");
 }
 
 // ---------- setup ----------
@@ -710,6 +815,7 @@ export function initLogic(context) {
   $("lp-undo").onclick = doUndo;
   $("lp-restart").onclick = doRestart;
   $("lp-hint").onclick = doHint;
+  $("lp-mode").onclick = toggleMode;
   $("lp-win-menu").onclick = () => { location.hash = `#/${current}`; };
 
   // Tab hidden / phone locked: pause and save right away.

@@ -8,7 +8,7 @@ rules_version = '2';
 //   users/{uid}/sudokuSaves/{difficulty}          Sudoku game in progress: only that player
 //   users/{uid}/sudokuDone/{puzzleId}             best run per solved Sudoku puzzle: only that player
 //   sudokuLeaderboard/{difficulty}/entries/{uid}  fastest clean Sudoku solve: anyone can read, only the owner writes
-//   users/{uid}/puzzleSaves/{levelId}             Crowns / Sun & Moon / Path level in progress: only that player
+//   users/{uid}/puzzleSaves/{levelId}             Crowns / Sun & Moon / Path / Nonogram level in progress: only that player
 //   users/{uid}/puzzleDone/{levelId}              best run per solved level: only that player
 //   puzzleLeaderboard/{game-difficulty}/entries/{uid}  fastest clean (0 hints) solve: anyone can read, only the owner writes
 // Everything else is denied.
@@ -93,17 +93,17 @@ service cloud.firestore {
         && request.resource.data.bestSeconds <= resource.data.bestSeconds;
     }
 
-    // ---------- Crowns, Sun & Moon, Path ----------
-    // Level ids look like "crowns-easy-07": game, difficulty, 01–30.
+    // ---------- Crowns, Sun & Moon, Path, Nonogram ----------
+    // Level ids look like "crowns-easy-07" or "nonogram-hard-30": game, difficulty, 01–30.
 
     function isGame(g) {
-      return g in ['crowns', 'sunmoon', 'path'];
+      return g in ['crowns', 'sunmoon', 'path', 'nonogram'];
     }
     function isLevelId(id) {
-      return id is string && id.matches('(crowns|sunmoon|path)-(easy|medium|hard)-(0[1-9]|[12][0-9]|30)');
+      return id is string && id.matches('(crowns|sunmoon|path|nonogram)-(easy|medium|hard)-(0[1-9]|[12][0-9]|30)');
     }
     function isBoardId(b) {
-      return b is string && b.matches('(crowns|sunmoon|path)-(easy|medium|hard)');
+      return b is string && b.matches('(crowns|sunmoon|path|nonogram)-(easy|medium|hard)');
     }
 
     match /users/{uid}/puzzleSaves/{levelId} {

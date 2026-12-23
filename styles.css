@@ -473,15 +473,18 @@ input:focus { outline: none; border-color: var(--wall); }
 :root { --lp-accent: #8E4B7A; --lp-soft: #F3E2EC; --lp-sun: #EE9F2A; --lp-moon: #4F4B98; }
 html[data-lp="sunmoon"] { --lp-accent: #B97A0C; --lp-soft: #FAEBCB; }
 html[data-lp="path"] { --lp-accent: #5E8A3A; --lp-soft: #E2EDD2; }
+html[data-lp="nonogram"] { --lp-accent: #2F7A8C; --lp-soft: #DCEDF0; --lp-fill: #283541; }
 @media (prefers-color-scheme: dark) {
   html.sd-mode { --lp-accent: #C98AB6; --lp-soft: #3A2734; --lp-moon: #B4AEF6; --lp-sun: #F5B64A; }
   html.sd-mode[data-lp="sunmoon"] { --lp-accent: #F0B54A; --lp-soft: #3D3020; }
   html.sd-mode[data-lp="path"] { --lp-accent: #A6C46A; --lp-soft: #2C3424; }
+  html.sd-mode[data-lp="nonogram"] { --lp-accent: #6CC3D1; --lp-soft: #1F3236; --lp-fill: #DCE8EC; }
 }
 
 .lp-icon-crowns { background: #8E4B7A; }
 .lp-icon-sunmoon { background: #D99A1E; }
 .lp-icon-path { background: #5E8A3A; }
+.lp-icon-nonogram { background: #2F7A8C; }
 .game-icon svg { width: 46px; height: 46px; }
 .crown-shape { fill: #fff; }
 
@@ -600,6 +603,51 @@ html.sd-mode .lp-crowns { border-color: #3B2530; }
 .lp-board.won .lp-trail { animation: lp-glow 0.9s ease-out; }
 @keyframes lp-glow { 40% { stroke-width: 0.5; opacity: 1; } }
 
+/* Nonogram: the board shares the space with its clues. --u = one square; --k / --m = room for the row / column
+   clues, in squares (set by js/logic/ui.js). The board is shifted so board + clues sit centred together. */
+.lp-board-wrap.nono { --u: min(calc(100cqw / (var(--n) + var(--k))), calc(100cqh / (var(--n) + var(--m)))); }
+.lp-board.lp-nonogram {
+  --size: calc(var(--u) * var(--n));
+  transform: translate(calc(var(--k) * var(--u) / 2), calc(var(--m) * var(--u) / 2));
+}
+.lp-clues {
+  position: absolute; display: flex; pointer-events: none;
+  font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink);
+  font-size: min(calc(var(--u) * 0.44), 19px); line-height: 1.12;
+}
+.lp-clues-top {
+  left: calc(50% + (var(--k) - var(--n)) * var(--u) / 2 + 2.5px);
+  top: calc(50% + (var(--m) - var(--n)) * var(--u) / 2 - var(--m) * var(--u));
+  width: calc(var(--n) * var(--u) - 5px); height: calc(var(--m) * var(--u));
+}
+.lp-clues-left {
+  flex-direction: column;
+  left: calc(50% + (var(--k) - var(--n)) * var(--u) / 2 - var(--k) * var(--u));
+  top: calc(50% + (var(--m) - var(--n)) * var(--u) / 2 + 2.5px);
+  width: calc(var(--k) * var(--u)); height: calc(var(--n) * var(--u) - 5px);
+}
+.lp-clue { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: flex-end; border-radius: 7px; transition: opacity 0.2s, background-color 0.15s; }
+.lp-clues-top .lp-clue { flex-direction: column; padding-bottom: calc(var(--u) * 0.14); }
+.lp-clues-left .lp-clue { gap: calc(var(--u) * 0.2); padding-right: calc(var(--u) * 0.2); }
+.lp-clue.done { opacity: 0.32; }
+.lp-clue.bad { color: var(--sd-wrong); opacity: 1; }
+.lp-clue.cur { background: var(--lp-soft); }
+.lp-board-wrap.hide .lp-clues { visibility: hidden; }
+.lp-nonogram .lp-cell.filled { background: var(--lp-fill); }
+.lp-nonogram .lp-cell.filled { animation: lp-fill 0.16s ease-out; }
+@keyframes lp-fill { from { transform: scale(0.82); } }
+.lp-board.won.lp-nonogram .lp-cell { animation: lp-cheer 0.55s var(--d) ease-out both; }
+.lp-nonogram .lp-v.x svg { width: 40%; height: 40%; fill: none; stroke: var(--ink); stroke-opacity: 0.45; stroke-width: 2.6; stroke-linecap: round; }
+.lp-nonogram .lp-cell.bad.filled { background: var(--sd-wrong); }
+.lp-nonogram .lp-cell.bad:not(.filled) { background: var(--sd-wrong-bg); }
+.lp-five { fill: none; stroke: var(--sd-line-strong); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.lp-board.won.lp-nonogram .lp-v.x { visibility: hidden; }
+.lp-board.won.lp-nonogram .lp-grid, .lp-board.won.lp-nonogram .lp-five { opacity: 0.2; transition: opacity 0.6s; }
+.lp-tools.four { grid-template-columns: repeat(4, 1fr); }
+#lp-mode .lp-mode-x, #lp-mode.x-mode .lp-mode-fill { display: none; }
+#lp-mode.x-mode .lp-mode-x { display: block; }
+#lp-mode .lp-mode-fill rect { stroke: none; }
+
 /* summary card */
 .lp-summary { align-items: stretch; gap: 12px; max-height: calc(100dvh - 40px); overflow-y: auto; width: min(420px, calc(100vw - 40px)); }
 .lp-w-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
@@ -623,5 +671,5 @@ html.sd-mode .lp-crowns { border-color: #3B2530; }
   .lp-message { font-size: 13px; min-height: 2.6em; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lp-v.pop, .lp-board.won .lp-cell, .lp-cell.hint::after, .lp-cell.hint-wrong::after, .lp-board.won .lp-trail { animation: none; }
+  .lp-v.pop, .lp-board.won .lp-cell, .lp-cell.hint::after, .lp-cell.hint-wrong::after, .lp-board.won .lp-trail, .lp-nonogram .lp-cell.filled { animation: none; }
 }

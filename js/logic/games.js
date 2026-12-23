@@ -1,8 +1,9 @@
-// Crowns, Sun & Moon and Path: game rules, hints and saved stats. No DOM here (tested in Node, mirrored in
-// RollpaintKit/Logic*.swift on iOS). Levels come from crowns-levels.json, sunmoon-levels.json, path-levels.json.
+// Crowns, Sun & Moon, Path and Nonogram: game rules, hints and saved stats. No DOM here (tested in Node, mirrored
+// in RollpaintKit/Logic*.swift on iOS). Levels come from crowns-levels.json, sunmoon-levels.json, path-levels.json
+// and nonogram-levels.json.
 
-export const GAMES = ["crowns", "sunmoon", "path"];
-export const GAME_NAMES = { crowns: "Crowns", sunmoon: "Sun & Moon", path: "Path" };
+export const GAMES = ["crowns", "sunmoon", "path", "nonogram"];
+export const GAME_NAMES = { crowns: "Crowns", sunmoon: "Sun & Moon", path: "Path", nonogram: "Nonogram" };
 export const LEVEL_DIFFICULTIES = ["easy", "medium", "hard"];
 export const LEVEL_DIFFICULTY_NAMES = { easy: "Easy", medium: "Medium", hard: "Hard" };
 export const LEVELS_PER_DIFFICULTY = 30;
@@ -25,6 +26,7 @@ export const TECHNIQUE_NAMES = {
     "line-few": "Finish a short line", "line-all": "Line check", "chain": "Chain",
   },
   path: { "forced": "Only two ways", "order": "Number order", "dead-end": "Dead end", "bridge": "Only way in", "chain": "Look-ahead" },
+  nonogram: { "zero": "Empty line", "fit": "Exact fit", "finish": "Line complete", "overlap": "Overlap", "line": "Line logic", "probe": "What-if" },
 };
 
 export const levelNumber = (id) => Number(id.split("-")[2]);
@@ -533,9 +535,183 @@ export class PathGame extends LogicGame {
   }
 }
 
+// ---------- Nonogram ----------
+// Board: 0 empty, 1 filled, 2 X (marked empty). Only filled squares count for the win.
+
+/** Can the blocks of `clue` still be placed in this line? state: 0 unknown, 1 filled, 2 marked empty. */
+export function lineFits(clue, state) {
+  const n = state.length, J = clue.length;
+  const memo = new Map();
+  const can = (i, j) => {
+    if (i >= n) return j === J;
+    const key = i * 32 + j;
+    if (memo.has(key)) return memo.get(key);
+    let ok = state[i] !== 1 && can(i + 1, j);
+    if (!ok && j < J) {
+      const len = clue[j];
+      if (i + len <= n) {
+        let fits = true;
+        for (let k = i; k < i + len; k++) if (state[k] === 2) { fits = false; break; }
+        if (fits && (i + len === n || state[i + len] !== 1)) ok = can(i + len + 1, j + 1);
+      }
+    }
+    memo.set(key, ok);
+    return ok;
+  };
+  return can(0, 0);
+}
+
+/** The blocks of filled squares in a line, e.g. [2, 1]. */
+export function blocksOf(state) {
+  const out = [];
+  let k = 0;
+  for (const v of state) {
+    if (v === 1) k++;
+    else if (k) { out.push(k); k = 0; }
+  }
+  if (k) out.push(k);
+  return out;
+}
+
+export class NonogramGame extends LogicGame {
+  constructor(level, save) {
+    super(level, save);
+    const n = this.n;
+    this.solution = [...level.solution].map(Number);
+    this.cells = save?.board?.length === n * n ? [...save.board].map(Number) : new Array(n * n).fill(0);
+    this.lines = [];
+    for (let r = 0; r < n; r++) this.lines.push({ clue: level.rows[r], cells: [...Array(n).keys()].map((c) => r * n + c) });
+    for (let c = 0; c < n; c++) this.lines.push({ clue: level.cols[c], cells: [...Array(n).keys()].map((r) => r * n + c) });
+    this.total = this.solution.filter((v) => v === 1).length;
+    this.paint = null;
+  }
+
+  snapshot() { return this.cells.slice(); }
+  restore(s) { this.cells = s.slice(); }
+  emptyBoard() { return new Array(this.n * this.n).fill(0); }
+  encode() { return this.cells.join(""); }
+
+  /** Sets one square (keyboard, VoiceOver). */
+  set(i, v) {
+    if (this.isWon || this.cells[i] === v) return false;
+    const before = this.brokenLines();
+    this.remember();
+    this.cells[i] = v;
+    this.moved(before);
+    return true;
+  }
+
+  /**
+   * Painting with a finger / mouse. `mode` is 1 (fill) or 2 (X). Pressing a square that already has that mark
+   * clears it instead, and the drag then clears the same mark along the line. Otherwise the drag paints the empty
+   * squares it passes. A drag stays in the row or column it started in. The whole gesture is one undo step.
+   */
+  beginPaint(i, mode) {
+    if (this.isWon) return false;
+    const from = this.cells[i];
+    this.paint = { start: i, mode, target: from === mode ? 0 : mode, before: this.cells.slice(), broken: this.brokenLines(), axis: null };
+    this.paintTo(i);
+    return true;
+  }
+
+  /** The finger is over square i: every square from the start to i (along the row or column) gets painted. */
+  paintTo(i) {
+    const p = this.paint;
+    if (!p) return false;
+    const n = this.n, s = p.start;
+    const sr = Math.floor(s / n), sc = s % n, r = Math.floor(i / n), c = i % n;
+    if (!p.axis && i !== s) p.axis = Math.abs(r - sr) > Math.abs(c - sc) ? "col" : "row";
+    const end = p.axis === "row" ? sr * n + c : p.axis === "col" ? r * n + sc : s;
+    const step = p.axis === "row" ? Math.sign(c - sc) : Math.sign(r - sr) * n;
+    const next = p.before.slice();
+    for (let k = s; ; k += step) {
+      const v = p.before[k];
+      if (k === s) next[k] = p.target;
+      else if (p.target === 0 ? v === p.mode : v === 0) next[k] = p.target;
+      if (k === end || step === 0) break;
+    }
+    const changed = next.some((v, k) => v !== this.cells[k]);
+    this.cells = next;
+    return changed;
+  }
+
+  /** Ends the gesture. Returns true if the board changed (then it can be undone and may count a mistake). */
+  endPaint() {
+    const p = this.paint;
+    this.paint = null;
+    if (!p || p.before.every((v, k) => v === this.cells[k])) return false;
+    this.history.push(p.before);
+    if (this.history.length > 500) this.history.shift();
+    this.moved(p.broken);
+    return true;
+  }
+
+  /** Lines (rows 0..n-1, columns n..2n-1) whose clue can no longer fit. */
+  brokenLines() {
+    const out = new Set();
+    this.lineStatus().forEach((s, L) => { if (s === "bad") out.add(L); });
+    return out;
+  }
+
+  /** A mistake is a row or column that becomes impossible. Adding to a line that's already broken isn't another one. */
+  moved(before) {
+    this.started = true;
+    for (const L of this.brokenLines()) if (!before.has(L)) { this.mistakes++; return true; }
+    return false;
+  }
+
+  /** Per line (rows first, then columns): "bad" if its clue can't fit any more, "done" if its blocks match it. */
+  lineStatus() {
+    return this.lines.map(({ clue, cells }) => {
+      const st = cells.map((i) => this.cells[i]);
+      if (!lineFits(clue, st)) return "bad";
+      const b = blocksOf(st);
+      return b.length === clue.length && b.every((x, k) => x === clue[k]) ? "done" : "";
+    });
+  }
+
+  /** Marked squares in lines whose clue can no longer fit. */
+  conflicts() {
+    const bad = new Set();
+    this.lineStatus().forEach((s, L) => {
+      if (s === "bad") for (const i of this.lines[L].cells) if (this.cells[i]) bad.add(i);
+    });
+    return bad;
+  }
+
+  get filled() { return this.cells.filter((v) => v === 1).length; }
+  get isWon() { return this.cells.every((v, i) => (v === 1) === (this.solution[i] === 1)); }
+
+  firstWrong() {
+    for (let i = 0; i < this.cells.length; i++) {
+      if (this.cells[i] === 1 && !this.solution[i]) return { cells: [i], text: `The square at ${cellName(this.n, i)} shouldn't be filled.` };
+    }
+    for (let i = 0; i < this.cells.length; i++) {
+      if (this.cells[i] === 2 && this.solution[i]) return { cells: [i], text: `The ✕ at ${cellName(this.n, i)} is a mistake: that square is filled in the picture.` };
+    }
+    return null;
+  }
+
+  nextStep() {
+    const steps = this.level.steps;
+    for (let k = 0; k < steps.length; k++) {
+      const todo = [...steps[k].fill.filter((i) => this.cells[i] !== 1), ...steps[k].cross.filter((i) => this.cells[i] !== 2)];
+      if (todo.length) return { index: k, cells: todo, text: steps[k].text, tech: steps[k].tech };
+    }
+    return null;
+  }
+
+  applyStep(s) {
+    const step = this.level.steps[s.index];
+    for (const i of step.fill) this.cells[i] = 1;
+    for (const i of step.cross) this.cells[i] = 2;
+  }
+}
+
 export function makeGame(level, save) {
   if (level.game === "crowns") return new CrownsGame(level, save);
   if (level.game === "sunmoon") return new SunMoonGame(level, save);
+  if (level.game === "nonogram") return new NonogramGame(level, save);
   return new PathGame(level, save);
 }
 

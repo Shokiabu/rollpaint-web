@@ -8,7 +8,7 @@
 //   users/{uid}/sudokuSaves/{difficulty}   in-progress Sudoku game                  private
 //   users/{uid}/sudokuDone/{puzzleId}      best run per solved puzzle               private
 //   sudokuLeaderboard/{difficulty}/entries/{uid}  fastest clean solve, with name   readable by anyone
-//   users/{uid}/puzzleSaves/{levelId}      in-progress Crowns / Sun & Moon / Path level    private
+//   users/{uid}/puzzleSaves/{levelId}      in-progress Crowns / Sun & Moon / Path / Nonogram level    private
 //   users/{uid}/puzzleDone/{levelId}       best run per solved level                       private
 //   puzzleLeaderboard/{game-difficulty}/entries/{uid}  fastest clean solve (0 hints)       readable by anyone
 // The iOS app has no accounts; it only reads sudokuLeaderboard and puzzleLeaderboard (public) to show the same boards.
@@ -200,9 +200,9 @@ export async function fetchSudokuLeaderboard(difficulty, max = 100) {
   return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
 }
 
-// ---------- Crowns, Sun & Moon, Path ----------
+// ---------- Crowns, Sun & Moon, Path, Nonogram ----------
 
-const LOGIC_BOARDS = ["crowns", "sunmoon", "path"].flatMap((g) => ["easy", "medium", "hard"].map((d) => `${g}-${d}`));
+const LOGIC_BOARDS = ["crowns", "sunmoon", "path", "nonogram"].flatMap((g) => ["easy", "medium", "hard"].map((d) => `${g}-${d}`));
 
 /**
  * Everything the account has saved for the logic puzzles:

@@ -8,6 +8,7 @@
     "crowns:generate": "node tools/crowns-gen.mjs",
     "sunmoon:generate": "node tools/sunmoon-gen.mjs",
     "path:generate": "node tools/path-gen.mjs",
+    "nonogram:generate": "node tools/nonogram-gen.mjs",
     "test:rules": "firebase emulators:exec --only firestore --project demo-rollpaint \"node test/firestore-rules.test.mjs\"",
     "start": "python3 -m http.server 8000"
   },

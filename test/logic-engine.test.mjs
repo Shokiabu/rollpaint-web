@@ -1,21 +1,22 @@
-// Game rules for Crowns, Sun & Moon and Path (js/logic/games.js): moves, conflicts, mistakes, undo/restart,
+// Game rules for Crowns, Sun & Moon, Path and Nonogram (js/logic/games.js): moves, conflicts, mistakes, undo/restart,
 // win detection, hints (wrong cell first, then the next logical step) and saved stats.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  CrownsGame, SunMoonGame, PathGame, makeGame, recordWin, mergeStats, emptyStats, averageTime, solvedCount,
+  CrownsGame, SunMoonGame, PathGame, NonogramGame, lineFits, blocksOf, makeGame, recordWin, mergeStats, emptyStats, averageTime, solvedCount,
   summaryLines, rankEntries, formatTime, betterRun,
 } from "../js/logic/games.js";
 import { ROOT } from "../tools/puzzle-common.mjs";
 
 const load = (f) => JSON.parse(readFileSync(join(ROOT, f), "utf8")).levels;
 const crowns = load("crowns-levels.json"), sunmoon = load("sunmoon-levels.json"), paths = load("path-levels.json");
+const nonograms = load("nonogram-levels.json");
 let count = 0;
 const test = (name, fn) => { fn(); count++; };
 
 test("hints alone solve every level, and every hint explains itself", () => {
-  for (const level of [...crowns, ...sunmoon, ...paths]) {
+  for (const level of [...crowns, ...sunmoon, ...paths, ...nonograms]) {
     const g = makeGame(level);
     let guard = 0;
     while (!g.isWon) {
@@ -251,6 +252,99 @@ test("summary: results vs best and average, highlights, the step a hint was take
   const po = summaryLines(p, { previous: null, average: null });
   assert.match(po.results[0], /First time/);
   assert.match(po.stuck[1], /cell 2 of 36/);
+});
+
+test("nonogram: line check matches the clue rules", () => {
+  assert.equal(lineFits([2, 1], [0, 0, 0, 0]), true);
+  assert.equal(lineFits([2, 1], [0, 0, 0]), false, "2 + gap + 1 needs 4 squares");
+  assert.equal(lineFits([2, 1], [1, 1, 1, 0, 0]), false, "a block of 3 is too long");
+  assert.equal(lineFits([2, 1], [1, 2, 0, 0, 0]), false, "the 2 can't start at a filled square next to an X");
+  assert.equal(lineFits([2, 1], [0, 1, 1, 2, 1]), true);
+  assert.equal(lineFits([], [2, 2, 0]), true);
+  assert.equal(lineFits([], [0, 1, 0]), false);
+  assert.deepEqual(blocksOf([1, 1, 0, 2, 1]), [2, 1]);
+});
+
+test("nonogram: paint a run along a row, one undo step, clear by pressing a filled square", () => {
+  const level = nonograms.find((l) => l.difficulty === "medium");
+  const g = new NonogramGame(level);
+  const n = g.n;
+  assert.equal(g.started, false);
+  g.beginPaint(0, 1);
+  g.paintTo(n + 1);          // mostly sideways → stays in row 1
+  g.paintTo(3);
+  assert.deepEqual(g.cells.slice(0, 5), [1, 1, 1, 1, 0]);
+  g.paintTo(1);              // moving back un-paints
+  assert.deepEqual(g.cells.slice(0, 5), [1, 1, 0, 0, 0]);
+  assert.equal(g.endPaint(), true);
+  assert.equal(g.started, true);
+  assert.equal(g.history.length, 1);
+  // painting ✕ doesn't overwrite filled squares; pressing a filled square with the fill tool clears the run
+  g.beginPaint(2 * n, 2); g.paintTo(2 * n + 3); g.endPaint();
+  assert.deepEqual(g.cells.slice(2 * n, 2 * n + 4), [2, 2, 2, 2]);
+  g.beginPaint(n * 2 + 1, 1); g.endPaint();
+  assert.equal(g.cells[2 * n + 1], 1, "fill replaces the ✕ it starts on");
+  g.beginPaint(0, 1); g.paintTo(1); g.paintTo(2); g.endPaint();
+  assert.deepEqual(g.cells.slice(0, 3), [0, 0, 0]);
+  // a vertical drag stays in its column
+  const v = new NonogramGame(level);
+  v.beginPaint(1, 1); v.paintTo(2 * n + 2); v.endPaint();
+  assert.deepEqual([v.cells[1], v.cells[n + 1], v.cells[2 * n + 1], v.cells[2]], [1, 1, 1, 0]);
+  v.undo();
+  assert.ok(v.cells.every((x) => x === 0));
+});
+
+test("nonogram: broken lines are red and count one mistake; done lines; win ignores ✕ marks", () => {
+  // 3x3 picture: top row filled. Row clues 3, 0, 0; column clues 1, 1, 1.
+  const tiny = { id: "nonogram-easy-99", game: "nonogram", difficulty: "easy", size: 3, solution: "111000000",
+    rows: [[3], [], []], cols: [[1], [1], [1]], steps: [], highlights: [] };
+  const t = new NonogramGame(tiny);
+  t.set(3, 1);                                   // row 2 (clue 0) breaks
+  assert.deepEqual(t.lineStatus(), ["", "bad", "done", "done", "", ""]);   // a 0 line is complete while empty
+  assert.ok(t.conflicts().has(3));
+  assert.equal(t.mistakes, 1);
+  t.set(4, 1);                                   // same broken row, column 2 still fine: no new mistake
+  assert.equal(t.mistakes, 1);
+  t.set(0, 1);                                   // column 1 now has a block of 2: a new broken line
+  assert.equal(t.mistakes, 2);
+  assert.deepEqual([...t.brokenLines()].sort(), [1, 3]);
+  const level = nonograms.find((l) => l.difficulty === "easy");
+  const n = level.size;
+  // solve it: fill the picture, ✕ the rest
+  const s = new NonogramGame(level);
+  for (let i = 0; i < n * n; i++) if (level.solution[i] === "0" && i % 2) s.set(i, 2);
+  assert.equal(s.isWon, false);
+  for (let i = 0; i < n * n; i++) if (level.solution[i] === "1") s.set(i, 1);
+  assert.equal(s.isWon, true);
+  assert.ok(s.lineStatus().every((x) => x === "done"));
+  assert.equal(s.mistakes, 0);
+  assert.equal(s.set(0, 2), false, "no moves after the win");
+});
+
+test("nonogram: hints point at a wrong square first, then do the next step; save round-trip", () => {
+  const level = nonograms[0];
+  const g = new NonogramGame(level);
+  const wrongFill = [...level.solution].findIndex((v) => v === "0");
+  g.set(wrongFill, 1);
+  let h = g.hint();
+  assert.equal(h.kind, "wrong");
+  assert.deepEqual(h.cells, [wrongFill]);
+  assert.match(h.text, /shouldn't be filled/);
+  g.set(wrongFill, 0);
+  const wrongX = [...level.solution].findIndex((v) => v === "1");
+  g.set(wrongX, 2);
+  assert.match(g.hint().text, /✕ .* is a mistake/);
+  g.set(wrongX, 0);
+  h = g.hint();
+  assert.equal(h.kind, "step");
+  assert.equal(h.text, level.steps[0].text);
+  for (const i of level.steps[0].fill) assert.equal(g.cells[i], 1);
+  for (const i of level.steps[0].cross) assert.equal(g.cells[i], 2);
+  const save = g.toSave();
+  const back = new NonogramGame(level, save);
+  assert.deepEqual(back.cells, g.cells);
+  assert.equal(back.hints, 3);
+  assert.equal(makeGame(level).constructor, NonogramGame);
 });
 
 console.log(`logic engine OK: ${count} tests`);

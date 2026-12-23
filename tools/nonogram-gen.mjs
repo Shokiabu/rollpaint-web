@@ -1,0 +1,84 @@
+#!/usr/bin/env node
+// Offline Nonogram level builder. Writes nonogram-levels.json (30 levels each for easy, medium, hard) next to index.html.
+//
+//   node tools/nonogram-gen.mjs        same pictures → same file every time
+//
+// How each level is made:
+//   1. Take a hand-drawn picture from tools/nonogram-pictures.mjs (Easy 5x5, Medium 8x8, Hard 10x10) and work out
+//      its row and column clues.
+//   2. Keep it only if an exact solver finds exactly one solution AND the human-style solver can finish it without
+//      guessing (one line at a time, plus at most a one-square "what if" when no line helps).
+//   3. Score it by its steps (harder techniques weigh more). Easy keeps the 30 gentlest pictures; Medium and Hard
+//      keep the 30 most demanding, so each size gets the right feel. Levels are sorted easiest → hardest.
+//   4. Record the solver's steps (used for hints) and 2–3 "what made this puzzle special" sentences.
+//
+// Then copy into the iOS app:  cp nonogram-levels.json ../Rollpaint/Rollpaint/Resources/
+
+import { TECHNIQUES, cluesOf, countSolutions, humanSolve, lineName, clueText } from "./nonogram-lib.mjs";
+import { PICTURES } from "./nonogram-pictures.mjs";
+import { LEVEL_DIFFICULTIES, PER_LEVEL_DIFFICULTY, cliArgs, hardest, plural, score, summarize, techniqueCounts, writeLevels } from "./puzzle-common.mjs";
+
+export const SIZES = { easy: 5, medium: 8, hard: 10 };
+const { out } = cliArgs(0, "nonogram-levels.json");
+
+const article = (word) => (/^[aeiou]/.test(word) ? "an" : "a");
+const pretty = { icecream: "ice cream", tv: "TV" };
+
+function highlights(name, n, rows, cols, steps) {
+  const lines = [];
+  const label = pretty[name] ?? name;
+  lines.push(`The hidden picture: ${article(label)} ${label}.`);
+  const T = steps.length;
+  const h = hardest(steps, TECHNIQUES);
+  const hs = h.step;
+  if (hs.tech === "probe") {
+    lines.push(`The key moment was step ${h.index + 1} of ${T}: no single line helped, so a what-if at row ${Math.floor(hs.cell / n) + 1}, column ${(hs.cell % n) + 1} showed ${lineName(n, hs.line)} would break.`);
+  } else if (hs.tech === "line") {
+    lines.push(`The trickiest step was ${h.index + 1} of ${T}: ${lineName(n, hs.line)} (${clueText(hs.line < n ? rows[hs.line] : cols[hs.line - n])}) only had room for its blocks one way once its neighbours were marked.`);
+  } else {
+    const first = steps[0];
+    lines.push(`It opened with ${article(TECHNIQUES[first.tech].name.toLowerCase())} ${TECHNIQUES[first.tech].name.toLowerCase()}: ${first.text.charAt(0).toLowerCase() + first.text.slice(1)}`);
+  }
+  const c = techniqueCounts(steps);
+  if (hs.level >= 2) {
+    lines.push(h.same > 1 ? `${h.same} of the ${T} steps needed ${TECHNIQUES[hs.tech].name.toLowerCase()}, the hardest trick in this puzzle.` : `Only that one step needed ${TECHNIQUES[hs.tech].name.toLowerCase()}; the other ${T - 1} were simpler.`);
+  } else {
+    const parts = ["zero", "fit", "finish", "overlap"].filter((k) => c[k]).map((k) => plural(c[k], TECHNIQUES[k].name.toLowerCase()));
+    lines.push(`All ${T} steps were simple ones: ${parts.join(", ")}.`);
+  }
+  return lines;
+}
+
+const levels = [];
+const t0 = Date.now();
+for (const d of LEVEL_DIFFICULTIES) {
+  const n = SIZES[d];
+  const found = [];
+  const rejected = [];
+  for (const [name, art] of Object.entries(PICTURES[d])) {
+    if (art.length !== n || art.some((r) => r.length !== n || /[^#.]/.test(r))) throw new Error(`${d} ${name}: not ${n}x${n}`);
+    const sol = art.join("").split("").map((ch) => (ch === "#" ? 1 : 0));
+    const { rows, cols } = cluesOf(n, sol);
+    const exact = countSolutions(n, rows, cols, 2);
+    if (exact.count !== 1) { rejected.push(`${name} (more than one solution)`); continue; }
+    const h = humanSolve(n, rows, cols, 3);
+    if (!h.solved) { rejected.push(`${name} (needs guessing)`); continue; }
+    if (h.grid.join("") !== sol.join("") || exact.solution.join("") !== sol.join("")) throw new Error(`${name}: solver disagrees`);
+    found.push({
+      id: "", game: "nonogram", difficulty: d, size: n, name: pretty[name] ?? name, rows, cols, solution: sol.join(""),
+      level: h.level, score: score(h.steps),
+      techniques: techniqueCounts(h.steps),
+      highlights: highlights(name, n, rows, cols, h.steps),
+      steps: h.steps.map((s) => ({ tech: s.tech, fill: s.fill, cross: s.cross, text: s.text })),
+    });
+  }
+  if (found.length < PER_LEVEL_DIFFICULTY) throw new Error(`${d}: only ${found.length} usable pictures`);
+  found.sort((a, b) => a.score - b.score || a.name.localeCompare(b.name));
+  const keep = d === "easy" ? found.slice(0, PER_LEVEL_DIFFICULTY) : found.slice(-PER_LEVEL_DIFFICULTY);
+  keep.forEach((l, i) => { l.id = `nonogram-${d}-${String(i + 1).padStart(2, "0")}`; });
+  levels.push(...keep);
+  console.log(`${d}: ${keep.length} of ${found.length} usable pictures; skipped ${rejected.join(", ") || "none"}`);
+}
+writeLevels(out, "nonogram", 0, "Generated by tools/nonogram-gen.mjs from tools/nonogram-pictures.mjs. Every level has exactly one solution. Do not edit by hand.", levels);
+summarize(levels);
+console.log(`wrote ${out} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
